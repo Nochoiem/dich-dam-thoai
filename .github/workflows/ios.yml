@@ -1,0 +1,38 @@
+# Build file .ipa CHƯA KÝ trên máy Mac của GitHub (miễn phí cho repo public).
+# Tải artifact về rồi cài lên iPhone bằng Sideloadly / AltStore (ký bằng Apple ID).
+name: Build iOS IPA
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+jobs:
+  ipa:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios,aarch64-apple-ios-sim
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core
+      - name: Build Rust core + XCFramework
+        run: ./scripts/build-rust-ios.sh
+      - name: Generate Xcode project
+        run: |
+          brew install xcodegen
+          cd ios && xcodegen generate
+      - name: Build app (unsigned)
+        run: |
+          cd ios
+          xcodebuild -project DichDamThoai.xcodeproj -scheme DichDamThoai \
+            -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
+          mkdir -p Payload
+          cp -R build/Build/Products/Release-iphoneos/DichDamThoai.app Payload/
+          zip -qry DichDamThoai-unsigned.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DichDamThoai-ipa
+          path: ios/DichDamThoai-unsigned.ipa

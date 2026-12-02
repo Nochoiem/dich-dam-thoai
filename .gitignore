@@ -1,0 +1,7 @@
+core/target/
+ios/DichCore.xcframework/
+ios/DichDamThoai.xcodeproj/
+ios/build/
+ios/Payload/
+*.ipa
+.DS_Store

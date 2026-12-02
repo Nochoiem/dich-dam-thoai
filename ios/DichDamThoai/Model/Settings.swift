@@ -1,0 +1,137 @@
+import Foundation
+import Security
+import SwiftUI
+
+/// Lưu API key trong Keychain (mã hoá, không đồng bộ iCloud).
+enum Keychain {
+    private static let service = "DichDamThoai"
+
+    static func get(_ account: String) -> String {
+        let q: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account,
+            kSecReturnData as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne,
+        ]
+        var item: CFTypeRef?
+        guard SecItemCopyMatching(q as CFDictionary, &item) == errSecSuccess,
+              let data = item as? Data else { return "" }
+        return String(data: data, encoding: .utf8) ?? ""
+    }
+
+    static func set(_ value: String, for account: String) {
+        let base: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account,
+        ]
+        SecItemDelete(base as CFDictionary)
+        guard !value.isEmpty else { return }
+        var add = base
+        add[kSecValueData as String] = Data(value.utf8)
+        add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        SecItemAdd(add as CFDictionary, nil)
+    }
+}
+
+/// Cài đặt người dùng. Key nằm trong Keychain, phần còn lại trong UserDefaults.
+@MainActor
+final class AppSettings: ObservableObject {
+    private static let ud = UserDefaults.standard
+
+    @Published var engineRaw: String = UserDefaults.standard.string(forKey: "engine") ?? "soniox" {
+        didSet { Self.ud.set(engineRaw, forKey: "engine") }
+    }
+    @Published var langA: String = UserDefaults.standard.string(forKey: "langA") ?? "vi" {
+        didSet { Self.ud.set(langA, forKey: "langA") }
+    }
+    @Published var langB: String = UserDefaults.standard.string(forKey: "langB") ?? "ja" {
+        didSet { Self.ud.set(langB, forKey: "langB") }
+    }
+    @Published var qwenRegionRaw: String = UserDefaults.standard.string(forKey: "qwenRegion") ?? "intl" {
+        didSet { Self.ud.set(qwenRegionRaw, forKey: "qwenRegion") }
+    }
+    @Published var qwenModel: String = UserDefaults.standard.string(forKey: "qwenModel") ?? "qwen3.7-plus" {
+        didSet { Self.ud.set(qwenModel, forKey: "qwenModel") }
+    }
+    @Published var showFurigana: Bool = UserDefaults.standard.object(forKey: "showFurigana") as? Bool ?? true {
+        didSet { Self.ud.set(showFurigana, forKey: "showFurigana") }
+    }
+    @Published var showHiraganaLine: Bool = UserDefaults.standard.object(forKey: "showHiraganaLine") as? Bool ?? false {
+        didSet { Self.ud.set(showHiraganaLine, forKey: "showHiraganaLine") }
+    }
+    @Published var textScale: Double = UserDefaults.standard.object(forKey: "textScale") as? Double ?? 1.0 {
+        didSet { Self.ud.set(textScale, forKey: "textScale") }
+    }
+
+    @Published var sonioxKey: String = Keychain.get("soniox") {
+        didSet { Keychain.set(sonioxKey.trimmingCharacters(in: .whitespacesAndNewlines), for: "soniox") }
+    }
+    @Published var qwenKey: String = Keychain.get("qwen") {
+        didSet { Keychain.set(qwenKey.trimmingCharacters(in: .whitespacesAndNewlines), for: "qwen") }
+    }
+
+    var engine: EngineKind { engineRaw == "qwen" ? .qwen : .soniox }
+    var qwenRegion: QwenRegion { qwenRegionRaw == "cn" ? .chinaMainland : .international }
+
+    var hasKeyForEngine: Bool {
+        switch engine {
+        case .soniox: return !sonioxKey.isEmpty
+        case .qwen: return !qwenKey.isEmpty
+        }
+    }
+
+    static var historyDir: String {
+        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        return docs.appendingPathComponent("history", isDirectory: true).path
+    }
+
+    func makeConfig() -> TranslatorConfig {
+        TranslatorConfig(
+            engine: engine,
+            sonioxApiKey: sonioxKey,
+            qwenApiKey: qwenKey,
+            qwenRegion: qwenRegion,
+            qwenTranslateModel: qwenModel,
+            langA: langA,
+            langB: langB,
+            historyDir: Self.historyDir
+        )
+    }
+
+    /// Chuỗi nhận dạng cấu hình: đổi engine/ngôn ngữ/key ⇒ phải tạo hội thoại mới.
+    var configSignature: String {
+        "\(engineRaw)|\(langA)|\(langB)|\(qwenRegionRaw)|\(qwenModel)|\(sonioxKey.hashValue)|\(qwenKey.hashValue)"
+    }
+}
+
+enum Lang {
+    static let all: [Language] = supportedLanguages()
+
+    static func name(_ code: String) -> String {
+        all.first { $0.code == code }?.name ?? code.uppercased()
+    }
+
+    static func flag(_ code: String) -> String {
+        switch code {
+        case "vi": return "🇻🇳"
+        case "ja": return "🇯🇵"
+        case "en": return "🇬🇧"
+        case "zh": return "🇨🇳"
+        case "ko": return "🇰🇷"
+        case "th": return "🇹🇭"
+        case "id": return "🇮🇩"
+        case "ms": return "🇲🇾"
+        case "tl": return "🇵🇭"
+        case "fr": return "🇫🇷"
+        case "de": return "🇩🇪"
+        case "es": return "🇪🇸"
+        case "pt": return "🇵🇹"
+        case "it": return "🇮🇹"
+        case "ru": return "🇷🇺"
+        case "hi": return "🇮🇳"
+        default: return "🌐"
+        }
+    }
+}
