@@ -6,7 +6,13 @@ import sys
 from PIL import Image, ImageDraw, ImageFont
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+# Ưu tiên ios/icon.png; nếu không có thì lấy ảnh png/jpg bất kỳ đặt trong thư mục ios/.
 SRC = os.path.join(ROOT, "ios", "icon.png")
+if not os.path.exists(SRC):
+    imgs = sorted(f for f in os.listdir(os.path.join(ROOT, "ios"))
+                  if f.lower().endswith((".png", ".jpg", ".jpeg", ".webp")))
+    if imgs:
+        SRC = os.path.join(ROOT, "ios", imgs[0])
 DST = os.path.join(ROOT, "ios", "DichDamThoai", "Assets.xcassets", "AppIcon.appiconset", "AppIcon.png")
 SIZE = 1024
 
