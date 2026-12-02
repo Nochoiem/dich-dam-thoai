@@ -34,4 +34,4 @@ thiserror = "2"
 opt-level = "z"
 lto = true
 codegen-units = 1
-strip = true
+strip = false  # giữ metadata UniFFI; CI tự strip file .so sau khi sinh bindings
