@@ -30,4 +30,20 @@ else:
 
 out.save(DST, "PNG")
 print("Đã lưu", DST)
+
+# Icon Android (mipmap) — chỉ tạo nếu có project Android.
+ARES = os.path.join(ROOT, "android", "app", "src", "main", "res")
+if os.path.isdir(os.path.dirname(ARES)):
+    for folder, px in (("mdpi", 48), ("hdpi", 72), ("xhdpi", 96), ("xxhdpi", 144), ("xxxhdpi", 192)):
+        d = os.path.join(ARES, f"mipmap-{folder}")
+        os.makedirs(d, exist_ok=True)
+        small = out.resize((px, px), Image.LANCZOS)
+        small.save(os.path.join(d, "ic_launcher.png"), "PNG")
+        # Icon tròn: cắt hình tròn, ngoài vòng trong suốt.
+        mask = Image.new("L", (px, px), 0)
+        ImageDraw.Draw(mask).ellipse((0, 0, px - 1, px - 1), fill=255)
+        rnd = small.convert("RGBA")
+        rnd.putalpha(mask)
+        rnd.save(os.path.join(d, "ic_launcher_round.png"), "PNG")
+    print("Đã tạo icon Android")
 sys.exit(0)

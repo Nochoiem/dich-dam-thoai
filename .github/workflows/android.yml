@@ -1,0 +1,53 @@
+# Build file .apk cho Android trên máy Linux của GitHub.
+name: Build Android APK
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths-ignore: ["ios/**", ".github/workflows/ios.yml", "README.md"]
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-ndk
+      - name: Build Rust core (.so) + Kotlin bindings
+        run: |
+          export ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME"
+          cd core
+          cargo ndk -t arm64-v8a --platform 26 -o ../android/app/src/main/jniLibs build --release
+          cargo run --release --features bindgen --bin uniffi-bindgen -- \
+            generate --library target/aarch64-linux-android/release/libdichcore.so \
+            --language kotlin --out-dir ../android/app/src/main/java
+          ls -la ../android/app/src/main/jniLibs/arm64-v8a
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: App icon
+        run: |
+          pip install pillow
+          python scripts/make-icon.py
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+      - name: Build APK
+        run: |
+          cd android
+          gradle assembleRelease --no-daemon
+          cp app/build/outputs/apk/release/app-release.apk ../DichDamThoai.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DichDamThoai-apk
+          path: DichDamThoai.apk

@@ -497,6 +497,7 @@ dependencies = [
  "tokio",
  "tokio-tungstenite",
  "uniffi",
+ "webpki-roots 1.0.12",
 ]
 
 [[package]]

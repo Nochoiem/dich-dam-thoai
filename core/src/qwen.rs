@@ -84,7 +84,13 @@ pub async fn run(cfg: &TranslatorConfig, ctx: Ctx, mut rx: mpsc::Receiver<Cmd>) 
         .map_err(|e| DichError::Network { msg: e.to_string() })?;
     ctx.status(SessionStatus::Listening);
 
+    // Dùng bộ chứng chỉ gốc Mozilla (webpki-roots) thay vì verifier của hệ điều hành:
+    // chạy giống nhau trên iOS và Android (Android cần khởi tạo JNI nếu dùng verifier hệ thống).
+    let mut roots = rustls::RootCertStore::empty();
+    roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+    let tls = rustls::ClientConfig::builder().with_root_certificates(roots).with_no_client_auth();
     let http = reqwest::Client::builder()
+        .tls_backend_preconfigured(tls)
         .timeout(Duration::from_secs(30))
         .build()
         .map_err(|e| DichError::Network { msg: e.to_string() })?;
