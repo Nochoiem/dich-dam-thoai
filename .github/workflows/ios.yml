@@ -7,7 +7,7 @@ on:
     branches: [main]
 jobs:
   ipa:
-    runs-on: macos-15
+    runs-on: macos-15-intel   # máy Intel: hàng chờ macOS arm64 hay bị quá tải
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
