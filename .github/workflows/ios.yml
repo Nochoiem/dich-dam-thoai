@@ -18,6 +18,13 @@ jobs:
           workspaces: core
       - name: Build Rust core + XCFramework
         run: ./scripts/build-rust-ios.sh
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Prepare app icon (ios/icon.png → AppIcon 1024x1024)
+        run: |
+          pip install pillow
+          python scripts/make-icon.py
       - name: Generate Xcode project
         run: |
           brew install xcodegen

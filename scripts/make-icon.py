@@ -1,0 +1,33 @@
+#!/usr/bin/env python3
+"""Tạo icon app iOS (1024x1024, không trong suốt) từ ios/icon.png.
+Ảnh không vuông sẽ được đặt giữa nền trắng. Không có ios/icon.png thì tạo icon mặc định."""
+import os
+import sys
+from PIL import Image, ImageDraw, ImageFont
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SRC = os.path.join(ROOT, "ios", "icon.png")
+DST = os.path.join(ROOT, "ios", "DichDamThoai", "Assets.xcassets", "AppIcon.appiconset", "AppIcon.png")
+SIZE = 1024
+
+if os.path.exists(SRC):
+    img = Image.open(SRC).convert("RGBA")
+    # Phóng/thu ảnh cho vừa 92% khung (chừa lề vì iOS bo tròn góc icon).
+    scale = SIZE * 0.92 / max(img.width, img.height)
+    img = img.resize((max(1, round(img.width * scale)), max(1, round(img.height * scale))), Image.LANCZOS)
+    canvas = Image.new("RGBA", (SIZE, SIZE), (255, 255, 255, 255))
+    canvas.alpha_composite(img, ((SIZE - img.width) // 2, (SIZE - img.height) // 2))
+    out = canvas.convert("RGB")
+    print(f"Icon từ {SRC} ({img.width}x{img.height})")
+else:
+    out = Image.new("RGB", (SIZE, SIZE), (37, 99, 235))
+    d = ImageDraw.Draw(out)
+    font = ImageFont.load_default(size=300)
+    for text, y in (("VI", 330), ("JA", 690)):
+        w = d.textlength(text, font=font)
+        d.text(((SIZE - w) / 2, y), text, font=font, fill="white", anchor="lm")
+    print("Không có ios/icon.png → dùng icon mặc định")
+
+out.save(DST, "PNG")
+print("Đã lưu", DST)
+sys.exit(0)
