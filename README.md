@@ -81,3 +81,11 @@ và 2 test end-to-end với server Soniox/Qwen giả lập (kiểm tra header ke
 - Furigana: tách từ bằng lindera + IPADIC nhúng trong app (offline), căn okurigana (食(た)べる, 美味(おい)しい),
   có bảng sửa cách đọc hội thoại (日本 → にほん, 今日 → きょう…). Từ điển làm app nặng thêm khoảng vài chục MB.
 - Chỉ hiện chữ, không phát TTS (tránh loa dội vào mic).
+
+## Bản web (chạy trên homelab, mở bằng trình duyệt)
+
+- `server/`: server Rust (axum) dùng chung lõi `core/`. Trình duyệt gửi âm thanh 16 kHz qua WebSocket `/ws`,
+  server chạy Soniox/Qwen + furigana rồi trả từng lượt nói về. Lịch sử lưu trong volume `/data`.
+- Image Docker: `ghcr.io/nochoiem/dich-dam-thoai-web:latest` (GitHub tự build khi sửa `core/` hoặc `server/`).
+- Cài: dán `deploy/portainer-stack.yml` vào Portainer (đổi `APP_PASSWORD`), rồi thêm route Cloudflare Tunnel
+  `dich.nochoiem.io.vn` → `http://192.168.31.14:8090`. Bắt buộc HTTPS thì trình duyệt mới cho dùng micro.
