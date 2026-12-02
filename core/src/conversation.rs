@@ -40,8 +40,8 @@ impl Turn {
     }
 }
 
-/// Dữ liệu một lượt gửi sang giao diện Swift.
-#[derive(Debug, Clone, uniffi::Record)]
+/// Dữ liệu một lượt gửi sang giao diện (Swift / Kotlin / web).
+#[derive(Debug, Clone, uniffi::Record, Serialize)]
 pub struct TurnView {
     pub id: u64,
     pub side: Side,
@@ -394,5 +394,23 @@ mod tests {
         let v = c.view(1).unwrap();
         assert_eq!(v.original_ruby[0].reading.as_deref(), Some("にほんご"));
         assert_eq!(v.original_hiragana, "にほんご");
+    }
+}
+
+#[cfg(test)]
+mod json_tests {
+    use super::*;
+    #[test]
+    fn turn_json_fields() {
+        let mut c = Conversation::new("vi", "ja");
+        c.apply_soniox(&[SonioxToken { text: "日本".into(), is_final: true, language: Some("ja".into()), translation_status: Some("original".into()), ..Default::default() }]);
+        let v = serde_json::to_value(c.view(1).unwrap()).unwrap();
+        for k in ["id", "side", "lang", "target_lang", "original", "original_partial", "translation", "translation_partial",
+                  "original_ruby", "original_partial_ruby", "translation_ruby", "translation_partial_ruby",
+                  "original_hiragana", "translation_hiragana", "closed", "empty"] {
+            assert!(v.get(k).is_some(), "missing {k}");
+        }
+        assert_eq!(v["side"], "B");
+        assert_eq!(v["original_ruby"][0]["reading"], "にほん");
     }
 }

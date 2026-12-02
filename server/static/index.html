@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#2563eb">
+<title>Dịch Đàm Thoại</title>
+<style>
+  :root { --a:#2563eb; --b:#16a34a; --o:#6b7280; --bg:#fff; --fg:#111827; --muted:#6b7280; --bar:#f9fafb; --line:#e5e7eb; --scale:1; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#0b0f17; --fg:#f3f4f6; --muted:#9ca3af; --bar:#111827; --line:#1f2937; } }
+  * { box-sizing:border-box; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--fg); font-family:-apple-system, system-ui, "Segoe UI", "Hiragino Sans", "Noto Sans JP", sans-serif; }
+  body { display:flex; flex-direction:column; height:100dvh; }
+  header { display:flex; align-items:center; gap:4px; padding:8px 8px; padding-top:max(8px, env(safe-area-inset-top)); border-bottom:1px solid var(--line); background:var(--bar); }
+  header h1 { flex:1; font-size:17px; margin:0; text-align:center; }
+  .icon { background:none; border:0; font-size:22px; padding:6px 10px; cursor:pointer; color:var(--fg); border-radius:8px; }
+  .icon:disabled { opacity:.3; }
+  .pair { display:flex; justify-content:space-between; padding:6px 14px; font-weight:600; font-size:14px; border-bottom:1px solid var(--line); }
+  .pair .la { color:var(--a); } .pair .lb { color:var(--b); }
+  #chat { flex:1; overflow-y:auto; padding:12px; display:flex; flex-direction:column; gap:12px; }
+  .hint { color:var(--muted); text-align:center; margin-top:60px; line-height:1.6; padding:0 20px; }
+  .row { display:flex; }
+  .row.B { justify-content:flex-end; }
+  .bubble { width:88%; border-radius:16px; padding:12px; border:1px solid; }
+  .bubble.A { background:color-mix(in srgb, var(--a) 10%, transparent); border-color:color-mix(in srgb, var(--a) 35%, transparent); }
+  .bubble.B { background:color-mix(in srgb, var(--b) 10%, transparent); border-color:color-mix(in srgb, var(--b) 35%, transparent); }
+  .bubble.Other { background:color-mix(in srgb, var(--o) 10%, transparent); border-color:color-mix(in srgb, var(--o) 35%, transparent); }
+  .bubble.live { border-width:2px; }
+  .label { font-size:12px; font-weight:600; margin-bottom:6px; }
+  .A .label { color:var(--a); } .B .label { color:var(--b); } .Other .label { color:var(--o); }
+  .orig { color:var(--muted); font-size:calc(16px * var(--scale)); line-height:1.9; }
+  .tr { font-size:calc(21px * var(--scale)); font-weight:600; line-height:2; margin-top:8px; padding-top:8px; border-top:1px solid var(--line); }
+  .partial { opacity:.55; }
+  .hira { font-size:calc(13px * var(--scale)); color:var(--muted); font-weight:400; line-height:1.4; }
+  rt { font-size:.5em; font-weight:400; color:var(--muted); }
+  body.nofuri rt { display:none; }
+  body:not(.hiraline) .hira { display:none; }
+  footer { padding:12px; padding-bottom:max(12px, env(safe-area-inset-bottom)); text-align:center; background:var(--bar); border-top:1px solid var(--line); }
+  #mic { width:76px; height:76px; border-radius:50%; border:0; background:var(--a); color:#fff; font-size:30px; cursor:pointer; box-shadow:0 2px 8px rgba(0,0,0,.2); }
+  #mic.on { background:#dc2626; }
+  #mic:disabled { opacity:.6; }
+  #status { font-size:13px; color:var(--muted); margin-top:6px; }
+  dialog { border:0; border-radius:16px; padding:0; width:min(520px, 96vw); max-height:90dvh; background:var(--bg); color:var(--fg); }
+  dialog::backdrop { background:rgba(0,0,0,.4); }
+  .dlg-head { display:flex; align-items:center; padding:12px 14px; border-bottom:1px solid var(--line); position:sticky; top:0; background:var(--bg); }
+  .dlg-head h2 { flex:1; margin:0; font-size:17px; }
+  .dlg-body { padding:14px; overflow-y:auto; max-height:calc(90dvh - 56px); }
+  .dlg-body h3 { font-size:14px; color:var(--a); margin:16px 0 8px; }
+  label.f { display:block; margin:8px 0; font-size:14px; }
+  select, input[type=text], input[type=password] { width:100%; padding:10px; font-size:16px; border:1px solid var(--line); border-radius:10px; background:var(--bg); color:var(--fg); margin-top:4px; }
+  .seg { display:flex; gap:6px; } .seg button { flex:1; padding:10px; border:1px solid var(--line); border-radius:10px; background:var(--bg); color:var(--fg); font-size:15px; }
+  .seg button.sel { background:var(--a); color:#fff; border-color:var(--a); }
+  .note { font-size:12px; color:var(--muted); }
+  .btn { padding:10px 14px; border-radius:10px; border:1px solid var(--line); background:var(--bg); color:var(--fg); font-size:15px; cursor:pointer; }
+  .btn.primary { background:var(--a); color:#fff; border-color:var(--a); width:100%; margin-top:16px; }
+  .hitem { padding:10px 4px; border-bottom:1px solid var(--line); display:flex; gap:8px; align-items:center; cursor:pointer; }
+  .hitem .t { flex:1; } .hitem .m { font-size:12px; color:var(--muted); }
+  .toast { position:fixed; left:50%; bottom:120px; transform:translateX(-50%); background:#111827; color:#fff; padding:10px 14px; border-radius:10px; max-width:90vw; font-size:14px; display:none; z-index:10; }
+</style>
+</head>
+<body>
+<header>
+  <button class="icon" id="btnHistory" title="Lịch sử">🕘</button>
+  <h1>Dịch Đàm Thoại</h1>
+  <button class="icon" id="btnNew" title="Hội thoại mới">✏️</button>
+  <button class="icon" id="btnSettings" title="Cài đặt">⚙️</button>
+</header>
+<div class="pair"><span class="la" id="pairA"></span><span>⇄</span><span class="lb" id="pairB"></span></div>
+<main id="chat"><div class="hint" id="hint"></div></main>
+<footer>
+  <button id="mic" aria-label="Micro">🎤</button>
+  <div id="status">Bấm để bắt đầu</div>
+</footer>
+<div class="toast" id="toast"></div>
+
+<dialog id="dlgSettings">
+  <div class="dlg-head"><h2>Cài đặt</h2><button class="icon" data-close>✕</button></div>
+  <div class="dlg-body">
+    <h3>Cặp ngôn ngữ</h3>
+    <label class="f">Người A nói<select id="sLangA"></select></label>
+    <label class="f">Người B nói<select id="sLangB"></select></label>
+    <button class="btn" id="sSwap">⇄ Đổi chỗ A và B</button>
+    <h3>Dịch vụ nhận dạng + dịch</h3>
+    <div class="seg" id="sEngine"><button data-v="soniox">Soniox</button><button data-v="qwen">Qwen</button></div>
+    <p class="note" id="engineNote"></p>
+    <div id="boxSoniox">
+      <label class="f">API key Soniox<input type="password" id="sSoniox" autocomplete="off" placeholder="Dán API key Soniox"></label>
+      <a class="note" href="https://console.soniox.com" target="_blank" rel="noopener">Lấy key tại console.soniox.com</a>
+    </div>
+    <div id="boxQwen">
+      <label class="f">API key Qwen (DashScope)<input type="password" id="sQwen" autocomplete="off" placeholder="sk-…"></label>
+      <div class="seg" id="sRegion"><button data-v="intl">Quốc tế (Singapore)</button><button data-v="cn">Trung Quốc</button></div>
+      <label class="f">Model dịch<input type="text" id="sModel" placeholder="qwen3.7-plus" autocomplete="off"></label>
+      <p class="note">Key phải cùng khu vực đã chọn. Nếu model báo không tồn tại, đổi thành "qwen-plus".</p>
+    </div>
+    <h3>Hiển thị tiếng Nhật</h3>
+    <label class="f"><input type="checkbox" id="sFuri"> Furigana trên chữ Kanji</label>
+    <label class="f"><input type="checkbox" id="sHira"> Thêm dòng Hiragana đầy đủ</label>
+    <label class="f">Cỡ chữ: <span id="sScaleV"></span><input type="range" id="sScale" min="0.8" max="1.8" step="0.1" style="width:100%"></label>
+    <p class="note">API key chỉ lưu trong trình duyệt này và được gửi kèm khi bắt đầu nghe. Lịch sử lưu trên server nhà bạn.</p>
+    <button class="btn primary" data-close>Xong</button>
+    <p style="text-align:center"><a class="note" href="/logout">Đăng xuất</a></p>
+  </div>
+</dialog>
+
+<dialog id="dlgHistory">
+  <div class="dlg-head"><button class="icon" id="hBack" style="display:none">←</button><h2 id="hTitle">Lịch sử</h2>
+    <button class="icon" id="hShare" style="display:none" title="Chia sẻ / sao chép">📤</button>
+    <button class="icon" data-close>✕</button></div>
+  <div class="dlg-body" id="hBody"></div>
+</dialog>
+
+<script>
+"use strict";
+// ---------- Tiện ích ----------
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const FLAGS = { vi:"🇻🇳", ja:"🇯🇵", en:"🇬🇧", zh:"🇨🇳", ko:"🇰🇷", th:"🇹🇭", id:"🇮🇩", ms:"🇲🇾", tl:"🇵🇭", fr:"🇫🇷", de:"🇩🇪", es:"🇪🇸", pt:"🇵🇹", it:"🇮🇹", ru:"🇷🇺", hi:"🇮🇳" };
+let LANGS = [];
+const langName = (c) => (LANGS.find((l) => l.code === c) || {}).name || (c || "").toUpperCase();
+const flag = (c) => FLAGS[c] || "🌐";
+function toast(msg, ms = 4000) { const t = $("toast"); t.textContent = msg; t.style.display = "block"; clearTimeout(toast.h); toast.h = setTimeout(() => (t.style.display = "none"), ms); }
+
+// ---------- Cài đặt (localStorage) ----------
+const DEF = { langA:"vi", langB:"ja", engine:"soniox", sonioxKey:"", qwenKey:"", qwenRegion:"intl", qwenModel:"qwen3.7-plus", furi:true, hira:false, scale:1 };
+let S = DEF;
+try { S = Object.assign({}, DEF, JSON.parse(localStorage.getItem("dich_settings") || "{}")); } catch (_) {}
+function save() { try { localStorage.setItem("dich_settings", JSON.stringify(S)); } catch (_) {} applyView(); }
+function hasKey() { return S.engine === "qwen" ? !!S.qwenKey : !!S.sonioxKey; }
+
+function applyView() {
+  document.body.classList.toggle("nofuri", !S.furi);
+  document.body.classList.toggle("hiraline", !!S.hira);
+  document.documentElement.style.setProperty("--scale", S.scale);
+  $("pairA").textContent = "👤 " + langName(S.langA);
+  $("pairB").textContent = langName(S.langB) + " 👤";
+  $("hint").innerHTML = `Bấm nút micro rồi cứ nói tự nhiên.<br>App tự nhận ra ${esc(langName(S.langA))} hay ${esc(langName(S.langB))} và dịch sang tiếng còn lại — không cần đổi chiều.`;
+}
+
+function fillSettings() {
+  const opts = LANGS.map((l) => `<option value="${l.code}">${flag(l.code)} ${esc(l.name)}</option>`).join("");
+  $("sLangA").innerHTML = opts; $("sLangB").innerHTML = opts;
+  $("sLangA").value = S.langA; $("sLangB").value = S.langB;
+  $("sSoniox").value = S.sonioxKey; $("sQwen").value = S.qwenKey; $("sModel").value = S.qwenModel;
+  $("sFuri").checked = S.furi; $("sHira").checked = S.hira; $("sScale").value = S.scale; $("sScaleV").textContent = Math.round(S.scale * 100) + "%";
+  syncSeg();
+}
+function syncSeg() {
+  for (const b of $("sEngine").children) b.classList.toggle("sel", b.dataset.v === S.engine);
+  for (const b of $("sRegion").children) b.classList.toggle("sel", b.dataset.v === S.qwenRegion);
+  $("boxSoniox").style.display = S.engine === "soniox" ? "" : "none";
+  $("boxQwen").style.display = S.engine === "qwen" ? "" : "none";
+  $("engineNote").textContent = S.engine === "qwen"
+    ? "Qwen: qwen3-asr-flash-realtime nhận dạng + tự nhận diện ngôn ngữ, sau đó model chat dịch từng câu."
+    : "Soniox stt-rt-v5, chế độ dịch 2 chiều có sẵn: nhanh, rẻ (~0,12 USD/giờ).";
+}
+$("sLangA").onchange = (e) => { S.langA = e.target.value; save(); };
+$("sLangB").onchange = (e) => { S.langB = e.target.value; save(); };
+$("sSwap").onclick = () => { [S.langA, S.langB] = [S.langB, S.langA]; save(); fillSettings(); };
+$("sEngine").onclick = (e) => { if (e.target.dataset.v) { S.engine = e.target.dataset.v; save(); syncSeg(); } };
+$("sRegion").onclick = (e) => { if (e.target.dataset.v) { S.qwenRegion = e.target.dataset.v; save(); syncSeg(); } };
+$("sSoniox").oninput = (e) => { S.sonioxKey = e.target.value.trim(); save(); };
+$("sQwen").oninput = (e) => { S.qwenKey = e.target.value.trim(); save(); };
+$("sModel").oninput = (e) => { S.qwenModel = e.target.value.trim(); save(); };
+$("sFuri").onchange = (e) => { S.furi = e.target.checked; save(); };
+$("sHira").onchange = (e) => { S.hira = e.target.checked; save(); };
+$("sScale").oninput = (e) => { S.scale = parseFloat(e.target.value); $("sScaleV").textContent = Math.round(S.scale * 100) + "%"; save(); };
+document.querySelectorAll("[data-close]").forEach((b) => (b.onclick = () => b.closest("dialog").close()));
+$("dlgSettings").addEventListener("close", () => { if (S.langA === S.langB) toast("Hai ngôn ngữ phải khác nhau"); });
+
+// ---------- Hiển thị lượt nói ----------
+const turnEls = new Map();
+function rubyHTML(segs) {
+  return segs.map((s) => (s.reading ? `<ruby>${esc(s.surface)}<rt>${esc(s.reading)}</rt></ruby>` : esc(s.surface))).join("");
+}
+function textHTML(lang, fin, part, rFin, rPart) {
+  if (lang === "ja") return rubyHTML(rFin) + `<span class="partial">${rubyHTML(rPart)}</span>`;
+  return esc(fin) + `<span class="partial">${esc(part)}</span>`;
+}
+function bubbleHTML(t) {
+  let label = `${flag(t.lang)} ${esc(langName(t.lang))}`;
+  if (t.target_lang) label += ` → ${flag(t.target_lang)} ${esc(langName(t.target_lang))}`;
+  let h = `<div class="label">${label}</div>`;
+  h += `<div class="orig">${textHTML(t.lang, t.original, t.original_partial, t.original_ruby, t.original_partial_ruby)}`;
+  if (t.original_hiragana) h += `<div class="hira">${esc(t.original_hiragana)}</div>`;
+  h += `</div>`;
+  if (t.translation || t.translation_partial) {
+    h += `<div class="tr">${textHTML(t.target_lang, t.translation, t.translation_partial, t.translation_ruby, t.translation_partial_ruby)}`;
+    if (t.translation_hiragana) h += `<div class="hira">${esc(t.translation_hiragana)}</div>`;
+    h += `</div>`;
+  }
+  return h;
+}
+function makeRow(t) {
+  const row = document.createElement("div");
+  row.className = "row " + t.side;
+  row.innerHTML = `<div class="bubble ${t.side}${t.closed ? "" : " live"}">${bubbleHTML(t)}</div>`;
+  return row;
+}
+function upsertTurn(t) {
+  const chat = $("chat");
+  const nearBottom = chat.scrollHeight - chat.scrollTop - chat.clientHeight < 120;
+  let row = turnEls.get(t.id);
+  if (t.empty) { if (row) row.style.display = "none"; return; }
+  const fresh = makeRow(t);
+  if (row) { row.replaceWith(fresh); } else { chat.appendChild(fresh); }
+  turnEls.set(t.id, fresh);
+  $("hint").style.display = "none";
+  if (nearBottom) chat.scrollTop = chat.scrollHeight;
+}
+function clearChat() {
+  for (const r of turnEls.values()) r.remove();
+  turnEls.clear();
+  $("hint").style.display = "";
+}
+
+// ---------- WebSocket tới server ----------
+let ws = null, status = "idle";
+function connect() {
+  return new Promise((resolve, reject) => {
+    if (ws && ws.readyState === WebSocket.OPEN) return resolve(ws);
+    const w = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws");
+    w.binaryType = "arraybuffer";
+    w.onopen = () => { ws = w; resolve(w); };
+    w.onerror = () => reject(new Error("Không kết nối được server"));
+    w.onclose = () => {
+      if (ws === w) ws = null;
+      if (status !== "idle") { stopMic(); setStatus("idle"); toast("Mất kết nối tới server"); }
+    };
+    w.onmessage = (e) => {
+      let m; try { m = JSON.parse(e.data); } catch (_) { return; }
+      if (m.type === "turn") upsertTurn(m.turn);
+      else if (m.type === "status") setStatus(m.status);
+      else if (m.type === "error") toast(m.message, 6000);
+      else if (m.type === "cleared") clearChat();
+    };
+  });
+}
+
+const STATUS_TEXT = {
+  idle: () => (turnEls.size ? "Bấm để nói tiếp" : "Bấm để bắt đầu"),
+  connecting: () => "Đang kết nối…",
+  listening: () => "Đang nghe — " + (S.engine === "qwen" ? "Qwen" : "Soniox"),
+  reconnecting: () => "Mất mạng, đang kết nối lại…",
+  stopping: () => "Đang chốt câu cuối…",
+};
+function setStatus(s) {
+  status = s;
+  const on = s !== "idle";
+  $("mic").classList.toggle("on", on);
+  $("mic").textContent = on ? "■" : "🎤";
+  $("mic").disabled = s === "connecting" || s === "stopping";
+  $("status").textContent = (STATUS_TEXT[s] || (() => s))();
+  for (const id of ["btnHistory", "btnNew", "btnSettings"]) $(id).disabled = on;
+  if (s === "idle") { stopMic(); releaseWake(); }
+}
+
+// ---------- Micro → PCM 16 kHz mono 16-bit ----------
+let audioCtx = null, mediaStream = null, workletNode = null, sourceNode = null;
+const WORKLET = `class Tap extends AudioWorkletProcessor {
+  process(inputs) { const ch = inputs[0] && inputs[0][0]; if (ch) this.port.postMessage(ch.slice(0)); return true; }
+} registerProcessor("tap", Tap);`;
+// Hạ mẫu bằng lọc trung bình (đủ tốt cho giọng nói) và gom thành khối 100 ms.
+let rsAcc = 0, rsN = 0, rsT = 0, outBuf = new Int16Array(1600), outLen = 0;
+function onAudio(f32) {
+  const ratio = audioCtx.sampleRate / 16000;
+  for (let i = 0; i < f32.length; i++) {
+    rsAcc += f32[i]; rsN++; rsT += 1;
+    if (rsT >= ratio) {
+      const v = Math.max(-1, Math.min(1, rsAcc / rsN));
+      outBuf[outLen++] = v < 0 ? v * 0x8000 : v * 0x7fff;
+      rsAcc = 0; rsN = 0; rsT -= ratio;
+      if (outLen === outBuf.length) {
+        if (ws && ws.readyState === WebSocket.OPEN) ws.send(outBuf.buffer.slice(0));
+        outLen = 0;
+      }
+    }
+  }
+}
+async function startMic() {
+  mediaStream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+  audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  await audioCtx.resume();
+  const url = URL.createObjectURL(new Blob([WORKLET], { type: "application/javascript" }));
+  await audioCtx.audioWorklet.addModule(url);
+  sourceNode = audioCtx.createMediaStreamSource(mediaStream);
+  workletNode = new AudioWorkletNode(audioCtx, "tap");
+  workletNode.port.onmessage = (e) => onAudio(e.data);
+  sourceNode.connect(workletNode);
+  rsAcc = rsN = rsT = outLen = 0;
+}
+function stopMic() {
+  try { if (outLen && ws && ws.readyState === WebSocket.OPEN) ws.send(outBuf.slice(0, outLen).buffer); } catch (_) {}
+  outLen = 0;
+  if (workletNode) { workletNode.port.onmessage = null; workletNode.disconnect(); workletNode = null; }
+  if (sourceNode) { sourceNode.disconnect(); sourceNode = null; }
+  if (mediaStream) { mediaStream.getTracks().forEach((t) => t.stop()); mediaStream = null; }
+  if (audioCtx) { audioCtx.close().catch(() => {}); audioCtx = null; }
+}
+
+// Giữ màn hình sáng khi đang dịch.
+let wakeLock = null;
+async function holdWake() { try { wakeLock = await navigator.wakeLock.request("screen"); } catch (_) {} }
+function releaseWake() { try { wakeLock && wakeLock.release(); } catch (_) {} wakeLock = null; }
+
+$("mic").onclick = async () => {
+  if (status !== "idle") {
+    stopMic();
+    if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "stop" }));
+    return;
+  }
+  if (!hasKey()) { toast("Chưa nhập API key. Vào Cài đặt ⚙️ để nhập."); fillSettings(); $("dlgSettings").showModal(); return; }
+  if (S.langA === S.langB) { toast("Hai ngôn ngữ phải khác nhau"); return; }
+  if (!navigator.mediaDevices || !window.AudioWorkletNode) { toast("Trình duyệt không hỗ trợ ghi âm. Hãy mở bằng Safari/Chrome bản mới qua HTTPS."); return; }
+  $("mic").disabled = true;
+  try {
+    await connect();
+    await startMic();
+    setStatus("connecting");
+    ws.send(JSON.stringify({ type: "start", config: {
+      engine: S.engine, sonioxKey: S.sonioxKey, qwenKey: S.qwenKey, qwenRegion: S.qwenRegion,
+      qwenModel: S.qwenModel, langA: S.langA, langB: S.langB } }));
+    holdWake();
+  } catch (e) {
+    stopMic(); setStatus("idle");
+    toast(e && e.name === "NotAllowedError" ? "Chưa cho phép dùng micro. Bấm 🔒/ⓘ trên thanh địa chỉ để cho phép." : (e.message || String(e)), 6000);
+  } finally {
+    $("mic").disabled = false;
+  }
+};
+
+$("btnNew").onclick = async () => {
+  if (!turnEls.size) return;
+  try { await connect(); ws.send(JSON.stringify({ type: "new" })); } catch (_) { clearChat(); }
+};
+$("btnSettings").onclick = () => { fillSettings(); $("dlgSettings").showModal(); };
+
+// ---------- Lịch sử ----------
+let hCurrent = null;
+function fmtDate(ms) { return new Date(ms).toLocaleString("vi-VN", { dateStyle: "short", timeStyle: "short" }); }
+async function showHistoryList() {
+  hCurrent = null;
+  $("hTitle").textContent = "Lịch sử"; $("hBack").style.display = "none"; $("hShare").style.display = "none";
+  const body = $("hBody");
+  body.innerHTML = "<p class='note'>Đang tải…</p>";
+  const list = await fetch("/api/sessions").then((r) => r.json()).catch(() => []);
+  if (!list.length) { body.innerHTML = "<p class='note'>Chưa có cuộc hội thoại nào.</p>"; return; }
+  body.innerHTML = "";
+  for (const s of list) {
+    const div = document.createElement("div");
+    div.className = "hitem";
+    div.innerHTML = `<div class="t"><div>${esc(s.preview || "(trống)")}</div><div class="m">${flag(s.lang_a)}⇄${flag(s.lang_b)} ${fmtDate(s.started_ms)} · ${s.turn_count} câu · ${esc(s.engine)}</div></div><button class="icon" title="Xoá">🗑️</button>`;
+    div.querySelector(".t").onclick = () => showHistoryDetail(s);
+    div.querySelector("button").onclick = async (e) => {
+      e.stopPropagation();
+      if (!confirm("Xoá cuộc hội thoại này? Không thể khôi phục.")) return;
+      await fetch("/api/sessions/" + encodeURIComponent(s.id), { method: "DELETE" });
+      div.remove();
+    };
+    body.appendChild(div);
+  }
+}
+async function showHistoryDetail(s) {
+  hCurrent = s;
+  $("hTitle").textContent = fmtDate(s.started_ms); $("hBack").style.display = ""; $("hShare").style.display = "";
+  const body = $("hBody");
+  body.innerHTML = "<p class='note'>Đang tải…</p>";
+  const d = await fetch("/api/sessions/" + encodeURIComponent(s.id)).then((r) => r.json()).catch(() => null);
+  body.innerHTML = "";
+  if (!d) { body.innerHTML = "<p class='note'>Không tải được.</p>"; return; }
+  const wrap = document.createElement("div");
+  wrap.style.cssText = "display:flex;flex-direction:column;gap:12px";
+  for (const t of d.turns) if (!t.empty) wrap.appendChild(makeRow(t));
+  body.appendChild(wrap);
+}
+$("hBack").onclick = showHistoryList;
+$("hShare").onclick = async () => {
+  if (!hCurrent) return;
+  const text = await fetch("/api/sessions/" + encodeURIComponent(hCurrent.id) + "/text").then((r) => r.text());
+  if (navigator.share) { try { await navigator.share({ text }); return; } catch (_) {} }
+  try { await navigator.clipboard.writeText(text); toast("Đã sao chép hội thoại"); } catch (_) { toast("Không sao chép được"); }
+};
+$("btnHistory").onclick = () => { $("dlgHistory").showModal(); showHistoryList(); };
+
+// ---------- Khởi động ----------
+(async () => {
+  try { LANGS = await fetch("/api/languages").then((r) => { if (r.status === 401) location.reload(); return r.json(); }); } catch (_) {}
+  applyView();
+  setStatus("idle");
+  if (!hasKey()) { fillSettings(); $("dlgSettings").showModal(); }
+})();
+</script>
+</body>
+</html>

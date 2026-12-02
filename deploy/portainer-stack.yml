@@ -1,0 +1,16 @@
+# Dán nội dung này vào Portainer → Stacks → Add stack → Web editor.
+# NHỚ đổi APP_PASSWORD thành mật khẩu của bạn.
+services:
+  dich:
+    image: ghcr.io/nochoiem/dich-dam-thoai-web:latest
+    container_name: dich-dam-thoai
+    restart: unless-stopped
+    ports:
+      - "8090:8090"
+    environment:
+      APP_PASSWORD: "doi-mat-khau-nay"
+    volumes:
+      - dich_data:/data
+
+volumes:
+  dich_data:

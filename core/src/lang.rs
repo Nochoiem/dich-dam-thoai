@@ -1,7 +1,7 @@
 //! Danh sách ngôn ngữ + đoán ngôn ngữ theo chữ viết (dùng khi engine trả về
 //! ngôn ngữ ngoài cặp đã chọn hoặc không trả về).
 
-#[derive(Debug, Clone, uniffi::Record)]
+#[derive(Debug, Clone, uniffi::Record, serde::Serialize)]
 pub struct Language {
     /// Mã ISO-639-1 (Soniox/Qwen dùng chung).
     pub code: String,

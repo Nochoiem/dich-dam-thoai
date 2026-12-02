@@ -19,7 +19,7 @@ pub struct SessionRecord {
     pub turns: Vec<Turn>,
 }
 
-#[derive(Debug, Clone, uniffi::Record)]
+#[derive(Debug, Clone, uniffi::Record, Serialize)]
 pub struct SessionSummary {
     pub id: String,
     pub started_ms: u64,
@@ -32,7 +32,7 @@ pub struct SessionSummary {
     pub preview: String,
 }
 
-#[derive(Debug, Clone, uniffi::Record)]
+#[derive(Debug, Clone, uniffi::Record, Serialize)]
 pub struct SessionDetail {
     pub summary: SessionSummary,
     pub turns: Vec<TurnView>,

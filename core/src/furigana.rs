@@ -9,7 +9,7 @@ use lindera::mode::Mode;
 use lindera::segmenter::Segmenter;
 
 /// Một đoạn chữ; `reading` chỉ có khi `surface` chứa kanji.
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record, serde::Serialize)]
 pub struct RubySegment {
     pub surface: String,
     pub reading: Option<String>,
