@@ -30,6 +30,7 @@ struct SettingsView: View {
                     Picker("Dịch vụ", selection: $settings.engineRaw) {
                         Text("Soniox").tag("soniox")
                         Text("Qwen").tag("qwen")
+                        Text("Offline").tag("offline")
                     }
                     .pickerStyle(.segmented)
                 } header: {
@@ -37,10 +38,18 @@ struct SettingsView: View {
                 } footer: {
                     Text(settings.engine == .soniox
                          ? "Soniox stt-rt-v5, chế độ dịch 2 chiều có sẵn: nhanh, rẻ (~0,12 USD/giờ)."
-                         : "Qwen: qwen3-asr-flash-realtime nhận dạng + tự nhận diện ngôn ngữ, sau đó model chat dịch từng câu.")
+                         : settings.engine == .qwen
+                         ? "Qwen: qwen3-asr-flash-realtime nhận dạng + tự nhận diện ngôn ngữ, sau đó model chat dịch từng câu."
+                         : "Offline: nhận dạng, nhận biết ngôn ngữ và dịch đều chạy trên iPhone, không cần mạng, không cần API key.")
                 }
 
-                if settings.engine == .soniox {
+                if settings.engine == .local {
+                    if #available(iOS 26.0, *) {
+                        OfflineSetupView()
+                    } else {
+                        Section { Text("Chế độ offline cần iOS 26 trở lên.").foregroundStyle(.red) }
+                    }
+                } else if settings.engine == .soniox {
                     Section {
                         SecureField("Dán API key Soniox", text: $settings.sonioxKey)
                             .textInputAutocapitalization(.never)

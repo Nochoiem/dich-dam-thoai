@@ -70,6 +70,18 @@ struct ContentView: View {
                     }
                     ForEach(model.visibleTurns, id: \.id) { turn in
                         TurnBubble(turn: turn).id(turn.id)
+                            .contextMenu {
+                                Button {
+                                    UIPasteboard.general.string = turn.original + "\n" + turn.translation
+                                } label: { Label("Sao chép", systemImage: "doc.on.doc") }
+                                if model.isOffline && turn.closed {
+                                    Button {
+                                        model.swapLanguage(turn)
+                                    } label: {
+                                        Label("Đổi ngôn ngữ câu này", systemImage: "arrow.left.arrow.right")
+                                    }
+                                }
+                            }
                     }
                     Color.clear.frame(height: 1).id("bottom")
                 }
@@ -95,9 +107,13 @@ struct ContentView: View {
 
     private var statusText: String {
         switch model.status {
-        case .idle: return model.turns.isEmpty ? "Bấm để bắt đầu" : "Bấm để nói tiếp"
+        case .idle:
+            if model.preparing { return "Đang nạp mô hình offline…" }
+            return model.turns.isEmpty ? "Bấm để bắt đầu" : "Bấm để nói tiếp"
         case .connecting: return "Đang kết nối…"
-        case .listening: return "Đang nghe — \(settings.engine == .soniox ? "Soniox" : "Qwen")"
+        case .listening:
+            let name = settings.engine == .soniox ? "Soniox" : settings.engine == .qwen ? "Qwen" : "Offline"
+            return "Đang nghe — \(name)"
         case .reconnecting: return "Mất mạng, đang kết nối lại…"
         case .stopping: return "Đang chốt câu cuối…"
         }
@@ -118,7 +134,7 @@ struct ContentView: View {
                         .foregroundStyle(.white)
                 }
             }
-            .disabled(model.status == .stopping || model.status == .connecting)
+            .disabled(model.status == .stopping || model.status == .connecting || model.preparing)
             .accessibilityLabel(model.isActive ? "Dừng" : "Bắt đầu nghe")
 
             Text(statusText)

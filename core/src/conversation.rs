@@ -70,6 +70,8 @@ pub struct Conversation {
     pub lang_b: String,
     pub turns: Vec<Turn>,
     next_id: u64,
+    /// Engine offline: lượt đang nói dở (chưa chốt).
+    live: Option<u64>,
 }
 
 fn now_ms() -> u64 {
@@ -95,12 +97,12 @@ pub struct SonioxToken {
 
 impl Conversation {
     pub fn new(lang_a: &str, lang_b: &str) -> Self {
-        Self { lang_a: lang_a.into(), lang_b: lang_b.into(), turns: Vec::new(), next_id: 1 }
+        Self { lang_a: lang_a.into(), lang_b: lang_b.into(), turns: Vec::new(), next_id: 1, live: None }
     }
 
     pub fn from_turns(lang_a: &str, lang_b: &str, turns: Vec<Turn>) -> Self {
         let next_id = turns.iter().map(|t| t.id).max().unwrap_or(0) + 1;
-        Self { lang_a: lang_a.into(), lang_b: lang_b.into(), turns, next_id }
+        Self { lang_a: lang_a.into(), lang_b: lang_b.into(), turns, next_id, live: None }
     }
 
     pub fn side_of(&self, lang: &str) -> Side {
@@ -273,6 +275,77 @@ impl Conversation {
         changed
     }
 
+    // ---------- Engine offline (nhận dạng/dịch chạy trên máy, phía Swift) ----------
+
+    fn live_index(&mut self, lang: &str) -> usize {
+        if let Some(id) = self.live {
+            if let Some(i) = self.index_of(id) {
+                return i;
+            }
+        }
+        let i = self.new_turn(lang);
+        self.live = Some(self.turns[i].id);
+        i
+    }
+
+    /// Cập nhật chữ đang nhận dạng (chưa chốt) của lượt hiện tại.
+    pub fn local_partial(&mut self, lang: &str, text: &str) -> u64 {
+        let lang = lang::normalize(lang);
+        let i = self.live_index(&lang);
+        let t = &mut self.turns[i];
+        if !lang.is_empty() {
+            t.lang = lang;
+        }
+        t.original_partial = text.to_string();
+        t.id
+    }
+
+    /// Chốt câu: gán ngôn ngữ đã nhận biết + chữ cuối cùng. Trả về id lượt
+    /// (0 nếu câu rỗng — lượt tạm bị bỏ).
+    pub fn local_commit(&mut self, lang: &str, text: &str) -> u64 {
+        let lang = lang::normalize(lang);
+        let text = text.trim();
+        let i = self.live_index(&lang);
+        self.live = None;
+        let target_known = !self.target_of(&lang).is_empty();
+        let t = &mut self.turns[i];
+        t.original_partial.clear();
+        if text.is_empty() {
+            t.closed = true;
+            return 0;
+        }
+        t.lang = lang;
+        t.original = text.to_string();
+        t.closed = true;
+        if target_known {
+            t.translation_partial = "…".into();
+        }
+        t.id
+    }
+
+    /// Gắn bản dịch cho một lượt đã chốt.
+    pub fn local_translation(&mut self, id: u64, text: &str) -> bool {
+        let Some(i) = self.index_of(id) else { return false };
+        let t = &mut self.turns[i];
+        t.translation = text.trim().to_string();
+        t.translation_partial.clear();
+        true
+    }
+
+    /// Sửa lại câu (vd đổi ngôn ngữ khi nhận biết nhầm): thay ngôn ngữ + chữ gốc,
+    /// xoá bản dịch cũ để chờ dịch lại.
+    pub fn local_replace(&mut self, id: u64, lang: &str, text: &str) -> bool {
+        let lang = lang::normalize(lang);
+        let Some(i) = self.index_of(id) else { return false };
+        let target_known = !self.target_of(&lang).is_empty();
+        let t = &mut self.turns[i];
+        t.lang = lang;
+        t.original = text.trim().to_string();
+        t.translation.clear();
+        t.translation_partial = if target_known { "…".into() } else { String::new() };
+        true
+    }
+
     pub fn view(&self, id: u64) -> Option<TurnView> {
         let t = self.turns.iter().find(|t| t.id == id)?;
         Some(self.make_view(t))
@@ -394,6 +467,37 @@ mod tests {
         let v = c.view(1).unwrap();
         assert_eq!(v.original_ruby[0].reading.as_deref(), Some("にほんご"));
         assert_eq!(v.original_hiragana, "にほんご");
+    }
+}
+
+#[cfg(test)]
+mod local_tests {
+    use super::*;
+
+    #[test]
+    fn offline_flow() {
+        let mut c = Conversation::new("vi", "ja");
+        let id = c.local_partial("vi", "xin");
+        assert_eq!(c.local_partial("vi", "xin chào"), id);
+        assert_eq!(c.turns[0].original_partial, "xin chào");
+        let id2 = c.local_commit("ja", " こんにちは ");
+        assert_eq!(id2, id);
+        let v = c.view(id).unwrap();
+        assert_eq!(v.side, Side::B);
+        assert_eq!(v.target_lang, "vi");
+        assert_eq!(v.original, "こんにちは");
+        assert_eq!(v.translation_partial, "…");
+        assert!(c.local_translation(id, "Xin chào"));
+        assert_eq!(c.view(id).unwrap().translation, "Xin chào");
+        // lượt mới sau khi chốt
+        let id3 = c.local_partial("vi", "a");
+        assert_ne!(id3, id);
+        assert_eq!(c.local_commit("vi", "  "), 0);
+        assert!(c.view(id3).unwrap().empty);
+        // sửa ngôn ngữ
+        assert!(c.local_replace(id, "vi", "Cảm ơn"));
+        let v = c.view(id).unwrap();
+        assert_eq!((v.side, v.target_lang.as_str(), v.translation.as_str()), (Side::A, "ja", ""));
     }
 }
 

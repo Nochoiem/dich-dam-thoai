@@ -39,6 +39,9 @@ pub enum EngineKind {
     Soniox,
     /// Qwen: qwen3-asr-flash-realtime (nhận dạng + nhận diện ngôn ngữ) + Qwen Plus dịch.
     Qwen,
+    /// Offline: nhận dạng + dịch chạy trên máy (phía Swift/Kotlin) và đẩy kết quả
+    /// vào bằng các hàm `local_*`; lõi Rust lo lượt nói, furigana, lịch sử.
+    Local,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
@@ -195,6 +198,7 @@ impl Translator {
             let res = match sh.cfg.engine {
                 EngineKind::Soniox => soniox::run(&sh.cfg, sh.ctx.clone(), rx).await,
                 EngineKind::Qwen => qwen::run(&sh.cfg, sh.ctx.clone(), rx).await,
+                EngineKind::Local => run_local(sh.ctx.clone(), rx).await,
             };
             if let Err(e) = res {
                 sh.ctx.error(e.to_string());
@@ -239,6 +243,64 @@ impl Translator {
     pub fn session_id(&self) -> String {
         self.shared.session_id.clone()
     }
+
+    // ---------- Engine offline: Swift/Kotlin đẩy kết quả nhận dạng & dịch vào ----------
+
+    /// Chữ đang nhận dạng dở. Trả về id lượt.
+    pub fn local_partial(&self, lang: String, text: String) -> u64 {
+        let id = self.shared.ctx.conv.lock().unwrap().local_partial(&lang, &text);
+        self.shared.ctx.emit(&[id]);
+        id
+    }
+
+    /// Chốt câu với ngôn ngữ đã nhận biết. Trả về id lượt (0 nếu câu rỗng).
+    pub fn local_commit(&self, lang: String, text: String) -> u64 {
+        let (id, live) = {
+            let mut c = self.shared.ctx.conv.lock().unwrap();
+            let live = c.turns.last().map(|t| t.id).unwrap_or(0);
+            (c.local_commit(&lang, &text), live)
+        };
+        self.shared.ctx.emit(&[if id == 0 { live } else { id }]);
+        id
+    }
+
+    /// Gắn bản dịch cho lượt `turn_id`.
+    pub fn local_translation(&self, turn_id: u64, text: String) {
+        if self.shared.ctx.conv.lock().unwrap().local_translation(turn_id, &text) {
+            self.shared.ctx.emit(&[turn_id]);
+        }
+    }
+
+    /// Thay ngôn ngữ + chữ gốc của một lượt (sửa khi nhận biết nhầm), chờ dịch lại.
+    pub fn local_replace(&self, turn_id: u64, lang: String, text: String) {
+        if self.shared.ctx.conv.lock().unwrap().local_replace(turn_id, &lang, &text) {
+            self.shared.ctx.emit(&[turn_id]);
+        }
+    }
+
+    /// Ngôn ngữ đích của một ngôn ngữ nguồn trong cặp ("" nếu ngoài cặp).
+    pub fn target_of(&self, lang: String) -> String {
+        self.shared.ctx.conv.lock().unwrap().target_of(&lang::normalize(&lang))
+    }
+
+    /// Vài lượt gần nhất (gốc, dịch) để làm ngữ cảnh khi dịch.
+    pub fn recent_pairs(&self, limit: u32) -> Vec<TurnView> {
+        let c = self.shared.ctx.conv.lock().unwrap();
+        let n = c.turns.len();
+        let start = n.saturating_sub(limit as usize);
+        c.turns[start..].iter().filter_map(|t| c.view(t.id)).collect()
+    }
+}
+
+/// Engine offline: không có mạng, chỉ báo trạng thái và chờ lệnh dừng.
+async fn run_local(ctx: Ctx, mut rx: mpsc::Receiver<Cmd>) -> Result<(), DichError> {
+    ctx.status(SessionStatus::Listening);
+    while let Some(cmd) = rx.recv().await {
+        if let Cmd::Stop = cmd {
+            break;
+        }
+    }
+    Ok(())
 }
 
 impl Drop for Translator {
@@ -262,6 +324,7 @@ impl Shared {
             engine: match self.cfg.engine {
                 EngineKind::Soniox => "soniox".into(),
                 EngineKind::Qwen => "qwen".into(),
+                EngineKind::Local => "offline".into(),
             },
             lang_a: self.cfg.lang_a.clone(),
             lang_b: self.cfg.lang_b.clone(),
@@ -520,5 +583,67 @@ mod e2e_qwen_tests {
         assert_eq!(turns[1].side, conversation::Side::B);
         let b = bodies.lock().unwrap().clone();
         assert!(b.iter().all(|x| x.contains("\"enable_thinking\":false") && x.contains("qwen3.7-plus")));
+    }
+}
+
+#[cfg(test)]
+mod local_engine_tests {
+    use super::*;
+    use std::sync::Mutex as StdMutex;
+
+    #[derive(Default)]
+    struct Rec {
+        statuses: StdMutex<Vec<SessionStatus>>,
+        turns: StdMutex<Vec<TurnView>>,
+    }
+    impl TranslatorListener for Rec {
+        fn on_status(&self, s: SessionStatus) {
+            self.statuses.lock().unwrap().push(s)
+        }
+        fn on_turn(&self, t: TurnView) {
+            self.turns.lock().unwrap().push(t)
+        }
+        fn on_error(&self, _m: String) {}
+    }
+
+    #[test]
+    fn local_engine_flow() {
+        let dir = std::env::temp_dir().join(format!("dich-local-{}", std::process::id()));
+        let rec = Arc::new(Rec::default());
+        let t = Translator::new(
+            TranslatorConfig {
+                engine: EngineKind::Local,
+                soniox_api_key: String::new(),
+                qwen_api_key: String::new(),
+                qwen_region: QwenRegion::International,
+                qwen_translate_model: String::new(),
+                lang_a: "vi".into(),
+                lang_b: "ja".into(),
+                history_dir: dir.to_str().unwrap().into(),
+            },
+            rec.clone(),
+        )
+        .expect("Local không cần API key");
+        t.start().unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        assert!(rec.statuses.lock().unwrap().contains(&SessionStatus::Listening));
+        let id = t.local_partial("ja".into(), "日本".into());
+        assert_eq!(t.local_commit("ja".into(), "日本語".into()), id);
+        assert_eq!(t.target_of("ja".into()), "vi");
+        t.local_translation(id, "Tiếng Nhật".into());
+        let last = rec.turns.lock().unwrap().last().cloned().unwrap();
+        assert_eq!(last.translation, "Tiếng Nhật");
+        assert_eq!(last.original_ruby[0].reading.as_deref(), Some("にほんご"));
+        t.stop();
+        for _ in 0..30 {
+            if rec.statuses.lock().unwrap().last() == Some(&SessionStatus::Idle) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        assert_eq!(rec.statuses.lock().unwrap().last(), Some(&SessionStatus::Idle));
+        let saved = history::list_sessions(dir.to_str().unwrap().into());
+        assert_eq!(saved[0].engine, "offline");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

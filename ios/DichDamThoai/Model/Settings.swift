@@ -64,6 +64,10 @@ final class AppSettings: ObservableObject {
     @Published var textScale: Double = UserDefaults.standard.object(forKey: "textScale") as? Double ?? 1.0 {
         didSet { Self.ud.set(textScale, forKey: "textScale") }
     }
+    /// Offline: "apple" (Apple Translation, nhanh) hoặc "gemma" (TranslateGemma 4B, chính xác hơn).
+    @Published var offlineTranslator: String = UserDefaults.standard.string(forKey: "offlineTranslator") ?? "apple" {
+        didSet { Self.ud.set(offlineTranslator, forKey: "offlineTranslator") }
+    }
 
     @Published var sonioxKey: String = Keychain.get("soniox") {
         didSet { Keychain.set(sonioxKey.trimmingCharacters(in: .whitespacesAndNewlines), for: "soniox") }
@@ -72,13 +76,20 @@ final class AppSettings: ObservableObject {
         didSet { Keychain.set(qwenKey.trimmingCharacters(in: .whitespacesAndNewlines), for: "qwen") }
     }
 
-    var engine: EngineKind { engineRaw == "qwen" ? .qwen : .soniox }
+    var engine: EngineKind {
+        switch engineRaw {
+        case "qwen": return .qwen
+        case "offline": return .local
+        default: return .soniox
+        }
+    }
     var qwenRegion: QwenRegion { qwenRegionRaw == "cn" ? .chinaMainland : .international }
 
     var hasKeyForEngine: Bool {
         switch engine {
         case .soniox: return !sonioxKey.isEmpty
         case .qwen: return !qwenKey.isEmpty
+        case .local: return true
         }
     }
 
@@ -102,7 +113,7 @@ final class AppSettings: ObservableObject {
 
     /// Chuỗi nhận dạng cấu hình: đổi engine/ngôn ngữ/key ⇒ phải tạo hội thoại mới.
     var configSignature: String {
-        "\(engineRaw)|\(langA)|\(langB)|\(qwenRegionRaw)|\(qwenModel)|\(sonioxKey.hashValue)|\(qwenKey.hashValue)"
+        "\(engineRaw)|\(langA)|\(langB)|\(qwenRegionRaw)|\(qwenModel)|\(offlineTranslator)|\(sonioxKey.hashValue)|\(qwenKey.hashValue)"
     }
 }
 

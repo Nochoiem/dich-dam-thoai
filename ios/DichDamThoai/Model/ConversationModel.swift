@@ -24,8 +24,13 @@ final class ConversationModel: ObservableObject {
     @Published private(set) var turns: [TurnView] = []
     @Published private(set) var status: SessionStatus = .idle
     @Published var errorMessage: String?
+    /// Đang nạp mô hình offline (vài giây lần đầu).
+    @Published private(set) var preparing = false
+    @Published private(set) var isOffline = false
 
     private var translator: Translator?
+    /// OfflineEngine (iOS 26+); để kiểu AnyObject cho app vẫn chạy được trên iOS 17.
+    private var offline: AnyObject?
     private var signature = ""
     private let mic = MicCapture()
     private let bridge = ListenerBridge()
@@ -34,7 +39,7 @@ final class ConversationModel: ObservableObject {
         bridge.model = self
     }
 
-    var isActive: Bool { status != .idle }
+    var isActive: Bool { status != .idle || preparing }
 
     var visibleTurns: [TurnView] { turns.filter { !$0.empty } }
 
@@ -75,8 +80,30 @@ final class ConversationModel: ObservableObject {
                 signature = settings.configSignature
             }
             guard let translator else { return }
-            try translator.start()
-            mic.onChunk = { [weak translator] data in translator?.pushAudio(pcm: data) }
+            isOffline = settings.engine == .local
+            if settings.engine == .local {
+                guard #available(iOS 26.0, *) else {
+                    errorMessage = "Chế độ offline cần iOS 26 trở lên."
+                    return
+                }
+                if offline == nil {
+                    preparing = true
+                    defer { preparing = false }
+                    let engine = try await OfflineEngine.make(
+                        translator: translator, langA: settings.langA, langB: settings.langB,
+                        useGemma: settings.offlineTranslator == "gemma")
+                    engine.onError = { [weak self] msg in
+                        DispatchQueue.main.async { self?.errorMessage = msg }
+                    }
+                    offline = engine
+                }
+                guard let engine = offline as? OfflineEngine else { return }
+                try translator.start()
+                mic.onChunk = { [weak engine] data in engine?.push(data) }
+            } else {
+                try translator.start()
+                mic.onChunk = { [weak translator] data in translator?.pushAudio(pcm: data) }
+            }
             try mic.start()
             UIApplication.shared.isIdleTimerDisabled = true
         } catch {
@@ -88,12 +115,28 @@ final class ConversationModel: ObservableObject {
 
     func stop() {
         mic.stop()
-        translator?.stop()
+        if #available(iOS 26.0, *), let engine = offline as? OfflineEngine {
+            let t = translator
+            Task {
+                await engine.finish()
+                t?.stop()
+            }
+        } else {
+            translator?.stop()
+        }
+    }
+
+    /// Offline: câu bị nhận nhầm ngôn ngữ → nhận dạng lại bằng ngôn ngữ kia và dịch lại.
+    func swapLanguage(_ turn: TurnView) {
+        if #available(iOS 26.0, *), let engine = offline as? OfflineEngine {
+            engine.swapLanguage(turnId: turn.id, currentLang: turn.lang)
+        }
     }
 
     /// Bắt đầu cuộc hội thoại mới (cuộc cũ đã được lưu vào Lịch sử).
     func newConversation() {
         if isActive { stop() }
+        offline = nil
         translator = nil
         signature = ""
         turns = []

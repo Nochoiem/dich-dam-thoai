@@ -11,12 +11,28 @@ jobs:
     runs-on: macos-15-intel   # máy Intel: hàng chờ macOS arm64 hay bị quá tải
     steps:
       - uses: actions/checkout@v4
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-apple-ios,aarch64-apple-ios-sim
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: core
+      - name: Download llama.cpp + whisper.cpp XCFrameworks (offline mode)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          xcodebuild -version
+          mkdir -p /tmp/fw ios/Frameworks
+          gh release download b13032 -R ggml-org/llama.cpp -p '*xcframework*' -D /tmp/fw
+          gh release download v1.9.6 -R ggml-org/whisper.cpp -p '*xcframework*' -D /tmp/fw
+          cd /tmp/fw && for z in *.zip; do unzip -q -o "$z"; done
+          rm -rf "$GITHUB_WORKSPACE/ios/Frameworks/"*.xcframework
+          find /tmp/fw -maxdepth 4 -type d -name 'llama.xcframework' -exec cp -R {} "$GITHUB_WORKSPACE/ios/Frameworks/" \;
+          find /tmp/fw -maxdepth 4 -type d -name 'whisper.xcframework' -exec cp -R {} "$GITHUB_WORKSPACE/ios/Frameworks/" \;
+          ls -la "$GITHUB_WORKSPACE/ios/Frameworks"
       - name: Build Rust core + XCFramework
         run: ./scripts/build-rust-ios.sh
       - uses: actions/setup-python@v5
@@ -36,7 +52,8 @@ jobs:
           xcodebuild -project DichDamThoai.xcodeproj -scheme DichDamThoai \
             -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
             -derivedDataPath build \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            -skipPackagePluginValidation build
           mkdir -p Payload
           cp -R build/Build/Products/Release-iphoneos/DichDamThoai.app Payload/
           zip -qry DichDamThoai-unsigned.ipa Payload
