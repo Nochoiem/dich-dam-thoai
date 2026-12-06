@@ -19,9 +19,10 @@ rm -rf target/bindings target/headers
 cargo run --release --features bindgen --bin uniffi-bindgen -- \
   generate --library target/aarch64-apple-ios/release/libdichcore.a \
   --language swift --out-dir target/bindings
-mkdir -p target/headers
-cp target/bindings/dichcoreFFI.h target/headers/
-cp target/bindings/dichcoreFFI.modulemap target/headers/module.modulemap
+# Header đặt trong thư mục con riêng để không đụng module.modulemap của thư viện khác (Moonshine).
+mkdir -p target/headers/dichcoreFFI
+cp target/bindings/dichcoreFFI.h target/headers/dichcoreFFI/
+cp target/bindings/dichcoreFFI.modulemap target/headers/dichcoreFFI/module.modulemap
 cp target/bindings/dichcore.swift "$ROOT/ios/DichDamThoai/Generated/dichcore.swift"
 
 echo "==> Tạo DichCore.xcframework"
