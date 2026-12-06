@@ -26,8 +26,17 @@ jobs:
         run: |
           xcodebuild -version
           mkdir -p /tmp/fw ios/Frameworks
-          gh release download b13032 -R ggml-org/llama.cpp -p '*xcframework*' -D /tmp/fw
-          gh release download v1.9.6 -R ggml-org/whisper.cpp -p '*xcframework*' -D /tmp/fw
+          # Lấy bản phát hành gần nhất có kèm gói xcframework.
+          fetch() {
+            for tag in $(gh release list -R "$1" -L 20 --json tagName -q '.[].tagName'); do
+              if gh release download "$tag" -R "$1" -p '*xcframework*' -D /tmp/fw 2>/dev/null; then
+                echo "$1 -> $tag"; return 0
+              fi
+            done
+            echo "Không tìm thấy xcframework cho $1"; return 1
+          }
+          fetch ggml-org/llama.cpp
+          fetch ggml-org/whisper.cpp
           cd /tmp/fw && for z in *.zip; do unzip -q -o "$z"; done
           rm -rf "$GITHUB_WORKSPACE/ios/Frameworks/"*.xcframework
           find /tmp/fw -maxdepth 4 -type d -name 'llama.xcframework' -exec cp -R {} "$GITHUB_WORKSPACE/ios/Frameworks/" \;
