@@ -1,5 +1,6 @@
 import Foundation
 import MoonshineVoice
+import LangID
 
 /// Bộ máy dịch offline:
 ///   micro (PCM 16 kHz) → Moonshine (nhận dạng có VAD, dùng mô hình của ngôn ngữ đang nói)

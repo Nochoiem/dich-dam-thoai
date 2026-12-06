@@ -11,6 +11,20 @@ settings:
   base:
     SWIFT_VERSION: "5.0"
 targets:
+  # Framework riêng bọc whisper.cpp (nhận biết ngôn ngữ), tách khỏi llama.cpp.
+  LangID:
+    type: framework
+    platform: iOS
+    sources:
+      - path: LangID
+    dependencies:
+      - framework: Frameworks/whisper.xcframework
+        embed: false
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.example.dichdamthoai.langid
+        GENERATE_INFOPLIST_FILE: YES
+        SKIP_INSTALL: YES
   DichDamThoai:
     type: application
     platform: iOS
@@ -22,8 +36,10 @@ targets:
       # Offline: nhận dạng giọng nói (Moonshine), nhận biết ngôn ngữ (whisper.cpp), dịch (llama.cpp)
       - package: MoonshineVoice
         product: MoonshineVoice
+      - target: LangID
       - framework: Frameworks/whisper.xcframework
         embed: true
+        link: false
       - framework: Frameworks/llama.xcframework
         embed: true
       - sdk: Security.framework
@@ -49,6 +65,7 @@ schemes:
   DichDamThoai:
     build:
       targets:
+        LangID: all
         DichDamThoai: all
     run:
       config: Debug

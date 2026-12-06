@@ -1,14 +1,15 @@
 import Foundation
-import whisper
+// Chỉ dùng whisper bên trong framework này để ggml của whisper không đụng ggml của llama.cpp.
+@_implementationOnly import whisper
 
 /// Nhận biết câu vừa nói là ngôn ngữ nào (chỉ so giữa 2 ngôn ngữ trong cặp)
 /// bằng phần nhận diện ngôn ngữ của whisper (mô hình base, chạy trên máy).
-final class LanguageIdentifier: @unchecked Sendable {
+public final class LanguageIdentifier: @unchecked Sendable {
     private let ctx: OpaquePointer
     private let lock = NSLock()
     private let threads: Int32 = Int32(max(1, min(4, ProcessInfo.processInfo.activeProcessorCount - 2)))
 
-    init(modelPath: String) throws {
+    public init(modelPath: String) throws {
         let params = whisper_context_default_params()
         guard let c = whisper_init_from_file_with_params(modelPath, params) else {
             throw NSError(domain: "LID", code: 1,
@@ -22,7 +23,7 @@ final class LanguageIdentifier: @unchecked Sendable {
     }
 
     /// Trả về mã ngôn ngữ có xác suất cao nhất trong `candidates`, kèm độ tin cậy (0–1).
-    func detect(samples: [Float], candidates: [String]) -> (lang: String, confidence: Float)? {
+    public func detect(samples: [Float], candidates: [String]) -> (lang: String, confidence: Float)? {
         guard samples.count >= 4_000 else { return nil } // < 0,25 giây: không đủ để đoán
         lock.lock()
         defer { lock.unlock() }
