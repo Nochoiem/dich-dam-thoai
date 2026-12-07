@@ -1,0 +1,68 @@
+# Chuẩn bị mô hình nhận dạng offline cho whisper.cpp và đăng lên GitHub Releases (tag models-v1):
+#   - PhoWhisper-medium (VinAI, tiếng Việt)   → chuyển sang ggml rồi nén q5_0
+#   - kotoba-whisper v2.0 (tiếng Nhật)         → nén q5_0
+# App iPhone tải 2 file này từ Releases của repo.
+name: Build offline ASR models
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [".github/workflows/models.yml"]
+permissions:
+  contents: write
+jobs:
+  models:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install converter dependencies
+        run: |
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install transformers numpy huggingface_hub safetensors
+      - name: Build whisper.cpp tools (quantize + cli)
+        run: |
+          git clone --depth 1 https://github.com/ggml-org/whisper.cpp /tmp/whisper.cpp
+          git clone --depth 1 https://github.com/openai/whisper /tmp/openai-whisper
+          cmake -S /tmp/whisper.cpp -B /tmp/wb -DGGML_NATIVE=OFF -DCMAKE_BUILD_TYPE=Release
+          cmake --build /tmp/wb --target quantize whisper-cli -j 4
+          ls /tmp/wb/bin
+      - name: PhoWhisper-medium → ggml q5_0
+        run: |
+          mkdir -p /tmp/pho /tmp/out-pho dist
+          python - <<'PY'
+          from huggingface_hub import snapshot_download, hf_hub_download
+          import os, shutil
+          snapshot_download("vinai/PhoWhisper-medium", local_dir="/tmp/pho")
+          # Bộ chuyển đổi cần added_tokens.json; lấy của whisper-medium gốc nếu thiếu (cùng tokenizer).
+          if not os.path.exists("/tmp/pho/added_tokens.json"):
+              p = hf_hub_download("openai/whisper-medium", "added_tokens.json")
+              shutil.copy(p, "/tmp/pho/added_tokens.json")
+          print(sorted(os.listdir("/tmp/pho")))
+          PY
+          python /tmp/whisper.cpp/models/convert-h5-to-ggml.py /tmp/pho /tmp/openai-whisper /tmp/out-pho
+          /tmp/wb/bin/quantize /tmp/out-pho/ggml-model.bin dist/ggml-phowhisper-medium-q5_0.bin q5_0
+          rm -rf /tmp/pho /tmp/out-pho
+      - name: kotoba-whisper v2.0 → q5_0
+        run: |
+          curl -L --fail -o /tmp/kotoba.bin https://huggingface.co/kotoba-tech/kotoba-whisper-v2.0-ggml/resolve/main/ggml-kotoba-whisper-v2.0.bin
+          /tmp/wb/bin/quantize /tmp/kotoba.bin dist/ggml-kotoba-whisper-v2.0-q5_0.bin q5_0
+          rm /tmp/kotoba.bin
+      - name: Kiểm tra nhanh 2 mô hình chạy được
+        run: |
+          curl -L --fail -o /tmp/ja.wav https://huggingface.co/kotoba-tech/kotoba-whisper-v1.0-ggml/resolve/main/sample_ja_speech.wav
+          /tmp/wb/bin/whisper-cli -m dist/ggml-kotoba-whisper-v2.0-q5_0.bin -l ja -f /tmp/ja.wav -nt
+          /tmp/wb/bin/whisper-cli -m dist/ggml-phowhisper-medium-q5_0.bin -l vi -f /tmp/whisper.cpp/samples/jfk.wav -nt
+          ls -la dist
+      - name: Đăng lên GitHub Releases (models-v1)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view models-v1 >/dev/null 2>&1; then
+            gh release upload models-v1 dist/* --clobber
+          else
+            gh release create models-v1 dist/* --title "Mô hình nhận dạng offline" \
+              --notes "PhoWhisper-medium (VinAI, BSD-3) và kotoba-whisper v2.0 (Apache-2.0), định dạng ggml q5_0 cho whisper.cpp."
+          fi
