@@ -51,13 +51,34 @@ struct OfflineSetupView: View {
             }
 
             Section {
+                Picker("Mức nhận dạng", selection: $settings.offlineQuality) {
+                    Text("Chính xác").tag("accurate")
+                    Text("Cân bằng").tag("balanced")
+                    Text("Nhanh").tag("fast")
+                }
+                .pickerStyle(.segmented)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Từ khoá riêng (tên người, thuật ngữ)")
+                    TextField("vd: Sakamaki, 旋盤, máy phay, 図面", text: $settings.customTerms, axis: .vertical)
+                        .lineLimit(2...5)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                }
+            } header: {
+                Text("Nhận dạng giọng nói")
+            } footer: {
+                Text("Chính xác: kỹ nhất, chậm nhất. Cân bằng: gần như chính xác bằng, nhanh hơn (khuyên dùng). Nhanh: phản hồi nhanh nhất, đôi khi sai từ hơn. Từ khoá cách nhau bởi dấu phẩy hoặc xuống dòng — giúp nhận đúng tên riêng và từ chuyên ngành.")
+            }
+
+            Section {
                 Picker("Bộ dịch", selection: $settings.offlineTranslator) {
-                    Text("Apple (nhanh)").tag("apple")
-                    Text("TranslateGemma (chính xác)").tag("gemma")
+                    Text("Apple").tag("apple")
+                    Text("Gemma").tag("gemma")
+                    Text("Kết hợp").tag("hybrid")
                 }
                 .pickerStyle(.segmented)
 
-                if settings.offlineTranslator == "apple" {
+                if settings.offlineTranslator != "gemma" {
                     HStack {
                         VStack(alignment: .leading) {
                             Text("Gói dịch Apple \(Lang.name(settings.langA)) ⇄ \(Lang.name(settings.langB))")
@@ -73,7 +94,8 @@ struct OfflineSetupView: View {
                             }
                         }
                     }
-                } else {
+                }
+                if settings.offlineTranslator != "apple" {
                     modelRow(title: "TranslateGemma 4B", detail: "~2,5 GB, mỗi câu ~1–3 giây",
                              ready: gemmaReady, key: "gemma", enabled: true) {
                         await downloadFile(OfflineCatalog.gemmaURL, to: OfflineCatalog.gemmaPath, key: "gemma")
@@ -88,7 +110,7 @@ struct OfflineSetupView: View {
             } header: {
                 Text("Dịch offline")
             } footer: {
-                Text("Offline không cần mạng và không tốn phí API, nhưng độ chính xác thấp hơn Soniox. Nếu app nhận nhầm ngôn ngữ, nhấn giữ câu đó → \"Đổi ngôn ngữ câu này\".")
+                Text("Apple: nhanh nhất (~0,2 giây). Gemma: sát nghĩa hơn, chữ dịch hiện dần. Kết hợp: Apple hiện ngay bản tạm (chữ mờ), rồi Gemma thay bằng bản sát nghĩa — nhanh + chuẩn, cần tải cả hai. Nếu app nhận nhầm ngôn ngữ, nhấn giữ câu đó → \"Đổi ngôn ngữ câu này\".")
             }
 
             if let message {

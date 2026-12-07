@@ -271,6 +271,13 @@ impl Translator {
         }
     }
 
+    /// Bản dịch tạm cho lượt `turn_id` (bị bỏ qua nếu đã có bản dịch chính thức).
+    pub fn local_translation_partial(&self, turn_id: u64, text: String) {
+        if self.shared.ctx.conv.lock().unwrap().local_translation_partial(turn_id, &text) {
+            self.shared.ctx.emit(&[turn_id]);
+        }
+    }
+
     /// Thay ngôn ngữ + chữ gốc của một lượt (sửa khi nhận biết nhầm), chờ dịch lại.
     pub fn local_replace(&self, turn_id: u64, lang: String, text: String) {
         if self.shared.ctx.conv.lock().unwrap().local_replace(turn_id, &lang, &text) {
@@ -630,9 +637,13 @@ mod local_engine_tests {
         let id = t.local_partial("ja".into(), "日本".into());
         assert_eq!(t.local_commit("ja".into(), "日本語".into()), id);
         assert_eq!(t.target_of("ja".into()), "vi");
+        t.local_translation_partial(id, "Tiếng".into());
+        assert_eq!(rec.turns.lock().unwrap().last().unwrap().translation_partial, "Tiếng");
         t.local_translation(id, "Tiếng Nhật".into());
+        t.local_translation_partial(id, "muộn".into()); // bản tạm đến sau bản chính ⇒ bỏ qua
         let last = rec.turns.lock().unwrap().last().cloned().unwrap();
         assert_eq!(last.translation, "Tiếng Nhật");
+        assert_eq!(last.translation_partial, "");
         assert_eq!(last.original_ruby[0].reading.as_deref(), Some("にほんご"));
         t.stop();
         for _ in 0..30 {

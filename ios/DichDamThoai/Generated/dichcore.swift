@@ -642,6 +642,11 @@ public protocol TranslatorProtocol: AnyObject, Sendable {
     func localTranslation(turnId: UInt64, text: String) 
     
     /**
+     * Bản dịch tạm cho lượt `turn_id` (bị bỏ qua nếu đã có bản dịch chính thức).
+     */
+    func localTranslationPartial(turnId: UInt64, text: String) 
+    
+    /**
      * PCM 16-bit little-endian, 16 kHz, mono. Không chặn luồng gọi.
      */
     func pushAudio(pcm: Data) 
@@ -795,6 +800,19 @@ open func localReplace(turnId: UInt64, lang: String, text: String)  {try! rustCa
 open func localTranslation(turnId: UInt64, text: String)  {try! rustCall() {
         uniffiCallStatus in
     uniffi_dichcore_fn_method_translator_local_translation(
+            self.uniffiCloneHandle(),
+        FfiConverterUInt64.lower(turnId),
+        FfiConverterString.lower(text),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * Bản dịch tạm cho lượt `turn_id` (bị bỏ qua nếu đã có bản dịch chính thức).
+     */
+open func localTranslationPartial(turnId: UInt64, text: String)  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_dichcore_fn_method_translator_local_translation_partial(
             self.uniffiCloneHandle(),
         FfiConverterUInt64.lower(turnId),
         FfiConverterString.lower(text),uniffiCallStatus
@@ -2360,6 +2378,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_dichcore_checksum_method_translator_local_translation() != 2681) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_dichcore_checksum_method_translator_local_translation_partial() != 22845) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_dichcore_checksum_method_translator_push_audio() != 60904) {

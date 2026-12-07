@@ -64,9 +64,27 @@ final class AppSettings: ObservableObject {
     @Published var textScale: Double = UserDefaults.standard.object(forKey: "textScale") as? Double ?? 1.0 {
         didSet { Self.ud.set(textScale, forKey: "textScale") }
     }
-    /// Offline: "apple" (Apple Translation, nhanh) hoặc "gemma" (TranslateGemma 4B, chính xác hơn).
+    /// Offline: "apple" (Apple Translation, nhanh), "gemma" (TranslateGemma 4B, sát nghĩa)
+    /// hoặc "hybrid" (Apple hiện ngay, TranslateGemma thay bằng bản sát nghĩa).
     @Published var offlineTranslator: String = UserDefaults.standard.string(forKey: "offlineTranslator") ?? "apple" {
         didSet { Self.ud.set(offlineTranslator, forKey: "offlineTranslator") }
+    }
+    /// Offline: mức nhận dạng "accurate" (beam 5) / "balanced" (beam 2) / "fast" (greedy, rút gọn ngữ cảnh âm thanh).
+    @Published var offlineQuality: String = UserDefaults.standard.string(forKey: "offlineQuality") ?? "balanced" {
+        didSet { Self.ud.set(offlineQuality, forKey: "offlineQuality") }
+    }
+    /// Từ khoá riêng (tên người, thuật ngữ) — cách nhau bởi dấu phẩy hoặc xuống dòng.
+    @Published var customTerms: String = UserDefaults.standard.string(forKey: "customTerms") ?? "" {
+        didSet { Self.ud.set(customTerms, forKey: "customTerms") }
+    }
+    /// Danh sách từ khoá đã tách, bỏ trùng, tối đa 50 từ.
+    var customTermList: [String] {
+        var seen = Set<String>()
+        return customTerms
+            .split(whereSeparator: { ",，、\n;".contains($0) })
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty && seen.insert($0).inserted }
+            .prefix(50).map { $0 }
     }
 
     @Published var sonioxKey: String = Keychain.get("soniox") {
@@ -113,7 +131,7 @@ final class AppSettings: ObservableObject {
 
     /// Chuỗi nhận dạng cấu hình: đổi engine/ngôn ngữ/key ⇒ phải tạo hội thoại mới.
     var configSignature: String {
-        "\(engineRaw)|\(langA)|\(langB)|\(qwenRegionRaw)|\(qwenModel)|\(offlineTranslator)|\(sonioxKey.hashValue)|\(qwenKey.hashValue)"
+        "\(engineRaw)|\(langA)|\(langB)|\(qwenRegionRaw)|\(qwenModel)|\(offlineTranslator)|\(offlineQuality)|\(customTerms.hashValue)|\(sonioxKey.hashValue)|\(qwenKey.hashValue)"
     }
 }
 

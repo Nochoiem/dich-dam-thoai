@@ -91,7 +91,8 @@ final class ConversationModel: ObservableObject {
                     defer { preparing = false }
                     let engine = try await OfflineEngine.make(
                         translator: translator, langA: settings.langA, langB: settings.langB,
-                        useGemma: settings.offlineTranslator == "gemma")
+                        translatorMode: settings.offlineTranslator, quality: settings.offlineQuality,
+                        customTerms: settings.customTermList)
                     engine.onError = { [weak self] msg in
                         DispatchQueue.main.async { self?.errorMessage = msg }
                     }

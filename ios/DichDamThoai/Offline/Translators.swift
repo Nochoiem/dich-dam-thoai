@@ -123,7 +123,7 @@ final class GemmaTranslator: OfflineTranslator, @unchecked Sendable {
             + "<end_of_turn>\n<start_of_turn>model\n"
     }
 
-    private func run(_ text: String, from: String, to: String) throws -> String {
+    private func run(_ text: String, from: String, to: String, onPartial: ((String) -> Void)?) throws -> String {
         let tokens = tokenize(Self.prompt(text, from: from, to: to))
         guard !tokens.isEmpty, tokens.count < 900 else {
             throw NSError(domain: "Gemma", code: 3, userInfo: [NSLocalizedDescriptionKey: "Câu quá dài để dịch offline"])
@@ -139,10 +139,17 @@ final class GemmaTranslator: OfflineTranslator, @unchecked Sendable {
         }
         var out: [UInt8] = []
         var pos = Int32(tokens.count)
-        for _ in 0..<256 {
+        for step in 0..<256 {
             let tok = llama_sampler_sample(sampler, ctx, -1)
             if llama_vocab_is_eog(vocab, tok) { break }
             out.append(contentsOf: piece(tok))
+            if let onPartial, step % 3 == 2 {
+                // Hiện dần chữ đang sinh; bỏ ký tự UTF-8 còn dở ở cuối.
+                var partial = String(decoding: out, as: UTF8.self)
+                while partial.last == "\u{FFFD}" { partial.removeLast() }
+                if let r = partial.range(of: "<end_of_turn>") { partial = String(partial[..<r.lowerBound]) }
+                onPartial(partial.trimmingCharacters(in: .whitespacesAndNewlines))
+            }
             llama_batch_ext_clear(batch)
             batchAdd(batch, tok, pos, true)
             pos += 1
@@ -154,9 +161,16 @@ final class GemmaTranslator: OfflineTranslator, @unchecked Sendable {
     }
 
     func translate(_ text: String, from: String, to: String) async throws -> String {
+        try await translate(text, from: from, to: to, onPartial: nil)
+    }
+
+    /// Như `translate`, kèm `onPartial` được gọi khi chữ dịch đang sinh dần.
+    func translate(_ text: String, from: String, to: String,
+                   onPartial: ((String) -> Void)?) async throws -> String {
         try await withCheckedThrowingContinuation { cont in
             queue.async {
-                do { cont.resume(returning: try self.run(text, from: from, to: to)) } catch { cont.resume(throwing: error) }
+                do { cont.resume(returning: try self.run(text, from: from, to: to, onPartial: onPartial)) }
+                catch { cont.resume(throwing: error) }
             }
         }
     }

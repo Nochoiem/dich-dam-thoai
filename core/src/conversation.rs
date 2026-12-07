@@ -332,6 +332,19 @@ impl Conversation {
         true
     }
 
+    /// Bản dịch tạm (hiện mờ) — vd Apple dịch nhanh trước, hoặc TranslateGemma đang sinh chữ.
+    /// Bỏ qua nếu lượt đã có bản dịch chính thức.
+    pub fn local_translation_partial(&mut self, id: u64, text: &str) -> bool {
+        let Some(i) = self.index_of(id) else { return false };
+        let t = &mut self.turns[i];
+        if !t.translation.is_empty() || t.original.is_empty() {
+            return false;
+        }
+        let text = text.trim();
+        t.translation_partial = if text.is_empty() { "…".into() } else { text.to_string() };
+        true
+    }
+
     /// Sửa lại câu (vd đổi ngôn ngữ khi nhận biết nhầm): thay ngôn ngữ + chữ gốc,
     /// xoá bản dịch cũ để chờ dịch lại.
     pub fn local_replace(&mut self, id: u64, lang: &str, text: &str) -> bool {

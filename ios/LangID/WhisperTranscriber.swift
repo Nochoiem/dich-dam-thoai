@@ -7,6 +7,10 @@ public final class WhisperTranscriber: @unchecked Sendable {
     private let ctx: OpaquePointer
     private let lock = NSLock()
     private let language: String
+    /// 5 = chính xác nhất, 2 = cân bằng, 1 = greedy (nhanh nhất).
+    private let beamSize: Int32
+    /// Rút gọn cửa sổ âm thanh theo độ dài câu (nhanh hơn nhiều với câu ngắn, có thể kém chính xác hơn).
+    private let shortAudioContext: Bool
     private let threads: Int32 = Int32(max(1, min(6, ProcessInfo.processInfo.activeProcessorCount - 2)))
 
     /// Câu whisper hay "bịa" ra khi đoạn âm thanh chỉ có tiếng ồn.
@@ -31,7 +35,7 @@ public final class WhisperTranscriber: @unchecked Sendable {
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    public init(modelPath: String, language: String) throws {
+    public init(modelPath: String, language: String, beamSize: Int = 5, shortAudioContext: Bool = false) throws {
         var params = whisper_context_default_params()
         params.use_gpu = true
         guard let c = whisper_init_from_file_with_params(modelPath, params) else {
@@ -40,6 +44,8 @@ public final class WhisperTranscriber: @unchecked Sendable {
         }
         ctx = c
         self.language = language
+        self.beamSize = Int32(max(1, min(8, beamSize)))
+        self.shortAudioContext = shortAudioContext
     }
 
     deinit {
@@ -52,8 +58,8 @@ public final class WhisperTranscriber: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
 
-        var p = whisper_full_default_params(WHISPER_SAMPLING_BEAM_SEARCH)
-        p.beam_search.beam_size = 5          // ưu tiên chính xác
+        var p = whisper_full_default_params(beamSize > 1 ? WHISPER_SAMPLING_BEAM_SEARCH : WHISPER_SAMPLING_GREEDY)
+        if beamSize > 1 { p.beam_search.beam_size = beamSize } else { p.greedy.best_of = 1 }
         p.n_threads = threads
         p.no_context = true
         p.no_timestamps = true
@@ -81,6 +87,11 @@ public final class WhisperTranscriber: @unchecked Sendable {
         // Đệm 0,3 giây im lặng hai đầu giúp whisper không cắt mất chữ đầu/cuối.
         let pad = [Float](repeating: 0, count: 4_800)
         let audio = pad + samples + pad
+        if shortAudioContext {
+            // 1500 khung = 30 giây ⇒ 50 khung/giây; chừa thêm 128 khung cho an toàn.
+            let need = Int32((Double(audio.count) / 16_000 * 50).rounded(.up)) + 128
+            p.audio_ctx = min(1500, need)
+        }
         let rc = audio.withUnsafeBufferPointer { buf in
             whisper_full(ctx, p, buf.baseAddress, Int32(buf.count))
         }
