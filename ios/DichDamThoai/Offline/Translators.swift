@@ -60,14 +60,20 @@ final class GemmaTranslator: OfflineTranslator, @unchecked Sendable {
 
     init(modelPath: String) throws {
         llama_backend_init()
-        let mp = llama_model_default_params()
+        // Chạy CPU + đọc thẳng file (mmap): trọng số là trang nhớ "sạch" iOS tự giải phóng/đọc lại được,
+        // không chiếm RAM GPU cố định ⇒ không làm cả máy hết RAM khi chạy cùng PhoWhisper + kotoba.
+        var mp = llama_model_default_params()
+        mp.n_gpu_layers = 0
+        mp.load_mode = LLAMA_LOAD_MODE_MMAP
+        mp.use_extra_bufts = false   // không sắp xếp lại trọng số (sẽ chép 2,5 GB ra RAM thường)
         guard let m = llama_model_load_from_file(modelPath, mp) else {
             throw NSError(domain: "Gemma", code: 1,
                           userInfo: [NSLocalizedDescriptionKey: "Không mở được TranslateGemma (thiếu bộ nhớ hoặc file hỏng)"])
         }
         var cp = llama_context_default_params()
-        cp.n_ctx = 1024
+        cp.n_ctx = 768                // câu hội thoại + 256 token dịch là đủ; KV nhỏ hơn
         cp.n_batch = 512
+        cp.offload_kqv = false
         let threads = Int32(max(1, min(6, ProcessInfo.processInfo.activeProcessorCount - 2)))
         cp.n_threads = threads
         cp.n_threads_batch = threads

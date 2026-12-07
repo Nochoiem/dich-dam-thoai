@@ -96,7 +96,7 @@ struct OfflineSetupView: View {
                     }
                 }
                 if settings.offlineTranslator != "apple" {
-                    modelRow(title: "TranslateGemma 4B", detail: "~2,5 GB, mỗi câu ~1–3 giây",
+                    modelRow(title: "TranslateGemma 4B", detail: "~2,5 GB, chạy CPU, mỗi câu ~3–6 giây",
                              ready: gemmaReady, key: "gemma", enabled: true) {
                         await downloadFile(OfflineCatalog.gemmaURL, to: OfflineCatalog.gemmaPath, key: "gemma")
                     }
@@ -110,7 +110,7 @@ struct OfflineSetupView: View {
             } header: {
                 Text("Dịch offline")
             } footer: {
-                Text("Apple: nhanh nhất (~0,2 giây). Gemma: sát nghĩa hơn, chữ dịch hiện dần. Kết hợp: Apple hiện ngay bản tạm (chữ mờ), rồi Gemma thay bằng bản sát nghĩa — nhanh + chuẩn, cần tải cả hai. Nếu app nhận nhầm ngôn ngữ, nhấn giữ câu đó → \"Đổi ngôn ngữ câu này\".")
+                Text("Apple: nhanh nhất (~0,2 giây). Gemma: sát nghĩa hơn, chữ dịch hiện dần (chạy CPU để không hết RAM). Kết hợp: Apple hiện ngay bản tạm (chữ mờ), rồi Gemma thay bằng bản sát nghĩa — nhanh + chuẩn, cần tải cả hai. Nếu app nhận nhầm ngôn ngữ, nhấn giữ câu đó → \"Đổi ngôn ngữ câu này\".")
             }
 
             if let message {
