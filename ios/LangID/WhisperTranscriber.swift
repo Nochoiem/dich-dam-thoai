@@ -16,6 +16,21 @@ public final class WhisperTranscriber: @unchecked Sendable {
         "Subtitles by", "Thanks for watching",
     ]
 
+    /// Bỏ chuỗi rác whisper hay sinh ra: "I I I I", ",,,,,", "E E E", chữ lặp vô nghĩa.
+    static func clean(_ raw: String) -> String {
+        var t = raw
+        let patterns = [
+            "(?:\\b[A-Za-z]\\b[\\s,.]*){3,}",   // I I I I / E E E E
+            "[,.、。…]{3,}",                       // ,,,,, / ......
+            "(.{1,8}?)\\1{4,}",                    // cùng một cụm lặp ≥5 lần
+        ]
+        for p in patterns {
+            t = t.replacingOccurrences(of: p, with: " ", options: .regularExpression)
+        }
+        return t.replacingOccurrences(of: "\\s{2,}", with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     public init(modelPath: String, language: String) throws {
         var params = whisper_context_default_params()
         params.use_gpu = true
@@ -79,7 +94,7 @@ public final class WhisperTranscriber: @unchecked Sendable {
             if !t.isEmpty { parts.append(t) }
         }
         let sep = (language == "ja" || language == "zh") ? "" : " "
-        let text = parts.joined(separator: sep).trimmingCharacters(in: .whitespacesAndNewlines)
+        let text = Self.clean(parts.joined(separator: sep))
         if Self.hallucinations.contains(where: { text.contains($0) }) && samples.count < 16_000 * 3 {
             return ""
         }
