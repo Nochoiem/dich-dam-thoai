@@ -1,0 +1,25 @@
+# Đăng file .ipa của một lần build iOS lên Releases (tag app-latest) để tải không cần đăng nhập.
+name: Publish IPA
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "ID lần chạy Build iOS IPA"
+        required: true
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Tải artifact và đăng lên release app-latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          gh run download "${{ inputs.run_id }}" -R "$REPO" -n DichDamThoai-ipa -D out
+          ls -la out
+          gh release view app-latest -R "$REPO" >/dev/null 2>&1 || \
+            gh release create app-latest -R "$REPO" --title "Bản app mới nhất" --notes "File .ipa chưa ký — cài bằng Sideloadly."
+          gh release upload app-latest out/DichDamThoai-unsigned.ipa -R "$REPO" --clobber
