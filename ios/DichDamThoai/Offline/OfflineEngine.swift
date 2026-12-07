@@ -2,48 +2,54 @@ import Foundation
 import MoonshineVoice
 import LangID
 
-/// Bộ máy dịch offline:
-///   micro (PCM 16 kHz) → Moonshine (nhận dạng có VAD, dùng mô hình của ngôn ngữ đang nói)
-///   → câu chốt: whisper nhận biết Việt/Nhật → nếu khác ngôn ngữ đang dùng thì nhận dạng lại
-///   bằng mô hình kia → đẩy vào lõi Rust (lượt nói, furigana, lịch sử) → dịch (Apple / Gemma).
+/// Bộ máy dịch offline (chỉ cặp Tiếng Việt ⇄ Tiếng Nhật):
+///   micro (PCM 16 kHz) → Moonshine (VAD + chữ chạy khi đang nói)
+///   → câu chốt: whisper base nhận biết Việt/Nhật
+///   → nhận dạng lại CẢ CÂU bằng mô hình chuyên (PhoWhisper / kotoba-whisper) cho chính xác từng từ
+///   → lõi Rust (lượt nói, furigana, lịch sử) → dịch (Apple / TranslateGemma).
 @available(iOS 26.0, *)
 final class OfflineEngine: @unchecked Sendable {
+    static let supportedPair: Set<String> = ["vi", "ja"]
+
     private let translator: Translator
     private let langA: String
     private let langB: String
     private let mt: OfflineTranslator
     private let lid: LanguageIdentifier
+    private let accurate: [String: WhisperTranscriber]
 
     private var transcribers: [String: Transcriber] = [:]
     private var streams: [String: MoonshineVoice.Stream] = [:]
     private var active: String
-    /// Mọi thao tác với Moonshine chạy tuần tự trên hàng đợi này (không chạy trên luồng ghi âm).
+    /// Moonshine (chữ chạy) — tuần tự, không chạy trên luồng ghi âm.
     private let asrQueue = DispatchQueue(label: "offline.asr")
+    /// Nhận biết ngôn ngữ + nhận dạng chính xác (nặng) — tách riêng để chữ chạy không bị khựng.
+    private let finalQueue = DispatchQueue(label: "offline.final")
     /// Dịch tuần tự để giữ đúng thứ tự câu.
     private let mtQueue = DispatchQueue(label: "offline.mt")
-    /// Âm thanh của các câu gần đây (để "đổi ngôn ngữ câu này").
+    /// Âm thanh các câu gần đây (để "Đổi ngôn ngữ câu này") — chỉ dùng trên finalQueue.
     private var audioByTurn: [UInt64: [Float]] = [:]
     private var audioOrder: [UInt64] = []
+    /// Câu gần nhất của mỗi ngôn ngữ, làm ngữ cảnh cho whisper — chỉ dùng trên finalQueue.
+    private var lastText: [String: String] = [:]
     var onError: ((String) -> Void)?
 
-    private init(translator: Translator, langA: String, langB: String,
-                 mt: OfflineTranslator, lid: LanguageIdentifier,
+    private init(translator: Translator, langA: String, langB: String, mt: OfflineTranslator,
+                 lid: LanguageIdentifier, accurate: [String: WhisperTranscriber],
                  transcribers: [String: Transcriber]) {
         self.translator = translator
         self.langA = langA
         self.langB = langB
         self.mt = mt
         self.lid = lid
+        self.accurate = accurate
         self.transcribers = transcribers
         self.active = langA
     }
 
-    /// Kiểm tra cặp ngôn ngữ có hỗ trợ offline không.
     static func unsupportedReason(langA: String, langB: String) -> String? {
-        for l in [langA, langB] where OfflineCatalog.moonshineArch(for: l) == nil {
-            return "Chế độ offline chưa hỗ trợ nhận dạng \(Lang.name(l)). Hỗ trợ: Việt, Nhật, Anh, Trung, Hàn, Tây Ban Nha, Đức, Ả Rập, Ukraina, Philippines."
-        }
-        return nil
+        Set([langA, langB]) == supportedPair ? nil
+            : "Chế độ offline chỉ hỗ trợ cặp Tiếng Việt ⇄ Tiếng Nhật. Hãy chọn Người A/B là Việt và Nhật."
     }
 
     /// Nạp mô hình (đã tải sẵn) và tạo bộ máy.
@@ -53,11 +59,16 @@ final class OfflineEngine: @unchecked Sendable {
             throw OfflineError("Chưa tải mô hình nhận biết ngôn ngữ. Vào Cài đặt → Offline để tải.")
         }
         var trs: [String: Transcriber] = [:]
+        var acc: [String: WhisperTranscriber] = [:]
         for l in [langA, langB] {
             guard let arch = OfflineCatalog.moonshineArch(for: l), OfflineCatalog.isSttPresent(l) else {
-                throw OfflineError("Chưa tải mô hình nhận dạng \(Lang.name(l)). Vào Cài đặt → Offline để tải.")
+                throw OfflineError("Chưa tải mô hình chữ chạy \(Lang.name(l)). Vào Cài đặt → Offline để tải.")
+            }
+            guard OfflineCatalog.accuratePresent(l) else {
+                throw OfflineError("Chưa tải mô hình nhận dạng chính xác \(Lang.name(l)). Vào Cài đặt → Offline để tải.")
             }
             trs[l] = try await Transcriber.load(language: l, modelArch: arch)
+            acc[l] = try WhisperTranscriber(modelPath: OfflineCatalog.accuratePath(l).path, language: l)
         }
         let lid = try LanguageIdentifier(modelPath: OfflineCatalog.whisperPath.path)
         let mt: OfflineTranslator
@@ -75,7 +86,8 @@ final class OfflineEngine: @unchecked Sendable {
             }
             mt = AppleOfflineTranslator()
         }
-        let engine = OfflineEngine(translator: translator, langA: langA, langB: langB, mt: mt, lid: lid, transcribers: trs)
+        let engine = OfflineEngine(translator: translator, langA: langA, langB: langB, mt: mt,
+                                   lid: lid, accurate: acc, transcribers: trs)
         try engine.asrQueue.sync { try engine.setupStreams() }
         return engine
     }
@@ -104,7 +116,7 @@ final class OfflineEngine: @unchecked Sendable {
         }
     }
 
-    /// Dừng: chốt câu cuối, chờ dịch xong.
+    /// Dừng: chốt câu cuối, chờ nhận dạng và dịch xong.
     func finish() async {
         await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
             asrQueue.async {
@@ -112,16 +124,18 @@ final class OfflineEngine: @unchecked Sendable {
                 cont.resume()
             }
         }
-        // Chờ các bản dịch đang xếp hàng.
+        await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
+            finalQueue.async { cont.resume() }
+        }
         await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
             mtQueue.async { cont.resume() }
         }
     }
 
-    // MARK: - Sự kiện nhận dạng (chạy trên asrQueue)
+    // MARK: - Sự kiện Moonshine (chạy trên asrQueue)
 
     private func handle(_ event: TranscriptEvent, from lang: String) {
-        guard lang == active else { return } // bỏ qua sự kiện của luồng không dùng
+        guard lang == active else { return }
         let line = event.line
         if event is LineCompleted {
             complete(text: line.text, audio: line.audioData ?? [], streamLang: lang)
@@ -134,42 +148,39 @@ final class OfflineEngine: @unchecked Sendable {
         }
     }
 
-    private func join(_ t: Transcript, lang: String) -> String {
-        let sep = (lang == "ja" || lang == "zh") ? "" : " "
-        return t.lines.map { $0.text.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.joined(separator: sep)
+    private func complete(text: String, audio: [Float], streamLang: String) {
+        let quick = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !quick.isEmpty || audio.count >= 8_000 else {
+            _ = translator.localCommit(lang: streamLang, text: "")
+            return
+        }
+        // Chốt ngay (chữ tạm của Moonshine) để câu tiếp theo không đè lên câu này.
+        let id = translator.localCommit(lang: streamLang, text: quick.isEmpty ? "…" : quick)
+        guard id != 0 else { return }
+        finalQueue.async { [weak self] in
+            self?.refine(turnId: id, quick: quick, audio: audio, streamLang: streamLang)
+        }
     }
 
-    private func complete(text: String, audio: [Float], streamLang: String) {
-        let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        // Chốt ngay theo ngôn ngữ luồng hiện tại để câu tiếp theo không đè lên câu này.
-        let id = translator.localCommit(lang: streamLang, text: clean)
-        guard id != 0 || !audio.isEmpty else { return }
+    // MARK: - Nhận dạng chính xác (chạy trên finalQueue)
 
+    private func refine(turnId: UInt64, quick: String, audio: [Float], streamLang: String) {
         var lang = streamLang
-        var finalText = clean
-        if let guess = lid.detect(samples: audio, candidates: [langA, langB]),
-           guess.lang != streamLang, guess.confidence >= 0.6,
-           let other = transcribers[guess.lang],
-           let t = try? other.transcribeWithoutStreaming(audioData: audio) {
-            let redo = join(t, lang: guess.lang)
-            if !redo.isEmpty {
-                lang = guess.lang
-                finalText = redo
-                if id != 0 {
-                    translator.localReplace(turnId: id, lang: lang, text: finalText)
-                } else {
-                    _ = translator.localCommit(lang: lang, text: finalText)
-                }
-            }
+        if let guess = lid.detect(samples: audio, candidates: [langA, langB]), guess.confidence >= 0.6 {
+            lang = guess.lang
         }
-        let turnId = id != 0 ? id : (translator.turns().last?.id ?? 0)
-        guard turnId != 0, !finalText.isEmpty else { return }
-        remember(audio, for: turnId)
+        var text = accurate[lang]?.transcribe(samples: audio, prompt: lastText[lang]) ?? ""
+        if text.isEmpty && lang == streamLang { text = quick }   // whisper không ra chữ: dùng chữ tạm
+        translator.localReplace(turnId: turnId, lang: lang, text: text)
+        guard !text.isEmpty else { return }                     // chỉ có tiếng ồn ⇒ ẩn
 
-        // Người kia đang nói ⇒ chuyển sang mô hình nhận dạng của ngôn ngữ đó.
-        // Hoãn tới sau khi luồng hiện tại xử lý xong (đang ở trong callback của nó).
-        if lang != active { asrQueue.async { [weak self] in self?.switchActive(to: lang) } }
-        enqueueTranslation(turnId: turnId, text: finalText, from: lang)
+        lastText[lang] = String(text.suffix(120))
+        remember(audio, for: turnId)
+        if lang != active {
+            // Người kia đang nói ⇒ chữ chạy chuyển sang mô hình của ngôn ngữ đó.
+            asrQueue.async { [weak self] in self?.switchActive(to: lang) }
+        }
+        enqueueTranslation(turnId: turnId, text: text, from: lang)
     }
 
     private func switchActive(to lang: String) {
@@ -206,24 +217,22 @@ final class OfflineEngine: @unchecked Sendable {
         }
     }
 
-    /// Người dùng báo nhận biết sai ngôn ngữ: nhận dạng lại bằng mô hình kia và dịch lại.
+    /// Người dùng báo nhận nhầm ngôn ngữ: nhận dạng lại bằng mô hình ngôn ngữ kia và dịch lại.
     func swapLanguage(turnId: UInt64, currentLang: String) {
-        asrQueue.async { [self] in
+        finalQueue.async { [self] in
             let other = currentLang == langA ? langB : langA
-            guard let audio = audioByTurn[turnId], let tr = transcribers[other],
-                  let t = try? tr.transcribeWithoutStreaming(audioData: audio) else {
+            guard let audio = audioByTurn[turnId] else {
                 onError?("Không còn âm thanh của câu này để nhận dạng lại.")
                 return
             }
-            let text = join(t, lang: other)
-            guard !text.isEmpty else { return }
+            let text = accurate[other]?.transcribe(samples: audio) ?? ""
+            guard !text.isEmpty else {
+                onError?("Không nhận dạng được câu này bằng \(Lang.name(other)).")
+                return
+            }
             translator.localReplace(turnId: turnId, lang: other, text: text)
             enqueueTranslation(turnId: turnId, text: text, from: other)
         }
-    }
-
-    func canSwap(turnId: UInt64) -> Bool {
-        asrQueue.sync { audioByTurn[turnId] != nil }
     }
 }
 

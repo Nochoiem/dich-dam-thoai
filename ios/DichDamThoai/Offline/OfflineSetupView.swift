@@ -8,6 +8,7 @@ struct OfflineSetupView: View {
     @EnvironmentObject var settings: AppSettings
 
     @State private var sttReady: [String: Bool] = [:]
+    @State private var accReady: [String: Bool] = [:]
     @State private var whisperReady = false
     @State private var gemmaReady = false
     @State private var appleReady = false
@@ -24,7 +25,16 @@ struct OfflineSetupView: View {
                     Text(reason).foregroundStyle(.red).font(.footnote)
                 }
                 ForEach(pair, id: \.self) { l in
-                    modelRow(title: "Nhận dạng \(Lang.name(l))",
+                    modelRow(title: "Nhận dạng chính xác \(Lang.name(l))",
+                             detail: "\(OfflineCatalog.accurateNames[l] ?? ""), ~540 MB",
+                             ready: accReady[l] ?? false,
+                             key: "acc-\(l)",
+                             enabled: OfflineCatalog.accurateURLs[l] != nil) {
+                        if let url = OfflineCatalog.accurateURLs[l] {
+                            await downloadFile(url, to: OfflineCatalog.accuratePath(l), key: "acc-\(l)")
+                        }
+                    }
+                    modelRow(title: "Chữ chạy khi đang nói \(Lang.name(l))",
                              detail: "Moonshine, ~30–250 MB",
                              ready: sttReady[l] ?? false,
                              key: "stt-\(l)",
@@ -37,7 +47,7 @@ struct OfflineSetupView: View {
                     await downloadFile(OfflineCatalog.whisperURL, to: OfflineCatalog.whisperPath, key: "whisper")
                 }
             } header: {
-                Text("Mô hình offline (tải 1 lần, nên dùng Wi-Fi)")
+                Text("Mô hình offline Việt ⇄ Nhật (tải 1 lần, nên dùng Wi-Fi)")
             }
 
             Section {
@@ -121,11 +131,13 @@ struct OfflineSetupView: View {
     private func refresh() async {
         let langs = pair
         let stt = await Task.detached { Dictionary(uniqueKeysWithValues: langs.map { ($0, OfflineCatalog.isSttPresent($0)) }) }.value
+        let acc = Dictionary(uniqueKeysWithValues: langs.map { ($0, OfflineCatalog.accuratePresent($0)) })
         let w = OfflineCatalog.whisperPresent
         let g = OfflineCatalog.gemmaPresent
         let a = await AppleOfflineTranslator.isInstalled(from: settings.langA, to: settings.langB)
         await MainActor.run {
             sttReady = stt
+            accReady = acc
             whisperReady = w
             gemmaReady = g
             appleReady = a

@@ -342,7 +342,8 @@ impl Conversation {
         t.lang = lang;
         t.original = text.trim().to_string();
         t.translation.clear();
-        t.translation_partial = if target_known { "…".into() } else { String::new() };
+        // Chữ rỗng (chỉ có tiếng ồn) ⇒ lượt trở thành rỗng và bị ẩn.
+        t.translation_partial = if target_known && !t.original.is_empty() { "…".into() } else { String::new() };
         true
     }
 
@@ -498,6 +499,8 @@ mod local_tests {
         assert!(c.local_replace(id, "vi", "Cảm ơn"));
         let v = c.view(id).unwrap();
         assert_eq!((v.side, v.target_lang.as_str(), v.translation.as_str()), (Side::A, "ja", ""));
+        assert!(c.local_replace(id, "vi", ""));
+        assert!(c.view(id).unwrap().empty);
     }
 }
 

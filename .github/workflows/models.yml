@@ -27,7 +27,7 @@ jobs:
           git clone --depth 1 https://github.com/ggml-org/whisper.cpp /tmp/whisper.cpp
           git clone --depth 1 https://github.com/openai/whisper /tmp/openai-whisper
           cmake -S /tmp/whisper.cpp -B /tmp/wb -DGGML_NATIVE=OFF -DCMAKE_BUILD_TYPE=Release
-          cmake --build /tmp/wb --target quantize whisper-cli -j 4
+          cmake --build /tmp/wb --target whisper-quantize whisper-cli -j 4
           ls /tmp/wb/bin
       - name: PhoWhisper-medium → ggml q5_0
         run: |
@@ -43,12 +43,12 @@ jobs:
           print(sorted(os.listdir("/tmp/pho")))
           PY
           python /tmp/whisper.cpp/models/convert-h5-to-ggml.py /tmp/pho /tmp/openai-whisper /tmp/out-pho
-          /tmp/wb/bin/quantize /tmp/out-pho/ggml-model.bin dist/ggml-phowhisper-medium-q5_0.bin q5_0
+          /tmp/wb/bin/whisper-quantize /tmp/out-pho/ggml-model.bin dist/ggml-phowhisper-medium-q5_0.bin q5_0
           rm -rf /tmp/pho /tmp/out-pho
       - name: kotoba-whisper v2.0 → q5_0
         run: |
           curl -L --fail -o /tmp/kotoba.bin https://huggingface.co/kotoba-tech/kotoba-whisper-v2.0-ggml/resolve/main/ggml-kotoba-whisper-v2.0.bin
-          /tmp/wb/bin/quantize /tmp/kotoba.bin dist/ggml-kotoba-whisper-v2.0-q5_0.bin q5_0
+          /tmp/wb/bin/whisper-quantize /tmp/kotoba.bin dist/ggml-kotoba-whisper-v2.0-q5_0.bin q5_0
           rm /tmp/kotoba.bin
       - name: Kiểm tra nhanh 2 mô hình chạy được
         run: |

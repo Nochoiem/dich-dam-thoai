@@ -21,6 +21,19 @@ enum OfflineCatalog {
 
     /// Mô hình whisper base chỉ dùng để nhận biết đang nói tiếng gì (~148 MB).
     static let whisperURL = URL(string: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin")!
+    /// Nhận dạng chính xác (whisper.cpp, nén q5_0) — file do workflow models.yml đăng lên Releases.
+    static let accurateURLs: [String: URL] = [
+        "vi": URL(string: "https://github.com/Nochoiem/dich-dam-thoai/releases/download/models-v1/ggml-phowhisper-medium-q5_0.bin")!,
+        "ja": URL(string: "https://github.com/Nochoiem/dich-dam-thoai/releases/download/models-v1/ggml-kotoba-whisper-v2.0-q5_0.bin")!,
+    ]
+    static let accurateNames: [String: String] = ["vi": "PhoWhisper-medium (VinAI)", "ja": "kotoba-whisper v2.0"]
+
+    static func accuratePath(_ lang: String) -> URL {
+        modelsDir.appendingPathComponent(accurateURLs[lang]?.lastPathComponent ?? "asr-\(lang).bin")
+    }
+
+    static func accuratePresent(_ lang: String) -> Bool { fileSize(accuratePath(lang)) > 300_000_000 }
+
     /// TranslateGemma 4B lượng tử hoá Q4_K_M (~2,5 GB).
     static let gemmaURL = URL(string: "https://huggingface.co/anilb/translategemma-gguf/resolve/main/translategemma-4b-it.Q4_K_M.gguf")!
 
