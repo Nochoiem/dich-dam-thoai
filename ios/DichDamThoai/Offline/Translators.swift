@@ -66,7 +66,13 @@ final class GemmaTranslator: OfflineTranslator, @unchecked Sendable {
         mp.n_gpu_layers = 0
         mp.load_mode = LLAMA_LOAD_MODE_MMAP
         mp.use_extra_bufts = false   // không sắp xếp lại trọng số (sẽ chép 2,5 GB ra RAM thường)
-        guard let m = llama_model_load_from_file(modelPath, mp) else {
+        // Chỉ dùng CPU — không mở GPU (Metal) để khỏi tranh bộ nhớ GPU với PhoWhisper/kotoba.
+        var devices: [ggml_backend_dev_t?] = [ggml_backend_dev_by_type(GGML_BACKEND_DEVICE_TYPE_CPU), nil]
+        let loaded: OpaquePointer? = devices.withUnsafeMutableBufferPointer { buf in
+            mp.devices = buf.baseAddress
+            return llama_model_load_from_file(modelPath, mp)
+        }
+        guard let m = loaded else {
             throw NSError(domain: "Gemma", code: 1,
                           userInfo: [NSLocalizedDescriptionKey: "Không mở được TranslateGemma (thiếu bộ nhớ hoặc file hỏng)"])
         }
@@ -74,13 +80,21 @@ final class GemmaTranslator: OfflineTranslator, @unchecked Sendable {
         cp.n_ctx = 768                // câu hội thoại + 256 token dịch là đủ; KV nhỏ hơn
         cp.n_batch = 512
         cp.offload_kqv = false
-        let threads = Int32(max(1, min(6, ProcessInfo.processInfo.activeProcessorCount - 2)))
+        cp.op_offload = false         // không đẩy phép tính sang GPU
+        let threads = Int32(max(1, min(4, ProcessInfo.processInfo.activeProcessorCount - 2)))
         cp.n_threads = threads
         cp.n_threads_batch = threads
-        guard let c = llama_init_from_model(m, cp) else {
+        var ctxOpt = llama_init_from_model(m, cp)
+        if ctxOpt == nil {
+            // Thử lại một lần với ngữ cảnh nhỏ hơn (lúc máy đang thiếu bộ nhớ).
+            cp.n_ctx = 512
+            cp.n_batch = 256
+            ctxOpt = llama_init_from_model(m, cp)
+        }
+        guard let c = ctxOpt else {
             llama_model_free(m)
             throw NSError(domain: "Gemma", code: 2,
-                          userInfo: [NSLocalizedDescriptionKey: "Không tạo được ngữ cảnh TranslateGemma"])
+                          userInfo: [NSLocalizedDescriptionKey: "Không tạo được ngữ cảnh TranslateGemma (máy đang thiếu RAM — tắt bớt app chạy nền rồi thử lại)"])
         }
         model = m
         ctx = c
@@ -129,7 +143,8 @@ final class GemmaTranslator: OfflineTranslator, @unchecked Sendable {
             + "<end_of_turn>\n<start_of_turn>model\n"
     }
 
-    private func run(_ text: String, from: String, to: String, onPartial: ((String) -> Void)?) throws -> String {
+    private func run(_ text: String, from: String, to: String, onPartial: ((String) -> Void)?,
+                     shouldStop: (() -> Bool)?) throws -> String {
         let tokens = tokenize(Self.prompt(text, from: from, to: to))
         guard !tokens.isEmpty, tokens.count < 900 else {
             throw NSError(domain: "Gemma", code: 3, userInfo: [NSLocalizedDescriptionKey: "Câu quá dài để dịch offline"])
@@ -146,6 +161,7 @@ final class GemmaTranslator: OfflineTranslator, @unchecked Sendable {
         var out: [UInt8] = []
         var pos = Int32(tokens.count)
         for step in 0..<256 {
+            if shouldStop?() == true { break }   // người dùng bấm Dừng ⇒ ngừng ngay
             let tok = llama_sampler_sample(sampler, ctx, -1)
             if llama_vocab_is_eog(vocab, tok) { break }
             out.append(contentsOf: piece(tok))
@@ -167,15 +183,16 @@ final class GemmaTranslator: OfflineTranslator, @unchecked Sendable {
     }
 
     func translate(_ text: String, from: String, to: String) async throws -> String {
-        try await translate(text, from: from, to: to, onPartial: nil)
+        try await translate(text, from: from, to: to, onPartial: nil, shouldStop: nil)
     }
 
     /// Như `translate`, kèm `onPartial` được gọi khi chữ dịch đang sinh dần.
     func translate(_ text: String, from: String, to: String,
-                   onPartial: ((String) -> Void)?) async throws -> String {
+                   onPartial: ((String) -> Void)?,
+                   shouldStop: (() -> Bool)? = nil) async throws -> String {
         try await withCheckedThrowingContinuation { cont in
             queue.async {
-                do { cont.resume(returning: try self.run(text, from: from, to: to, onPartial: onPartial)) }
+                do { cont.resume(returning: try self.run(text, from: from, to: to, onPartial: onPartial, shouldStop: shouldStop)) }
                 catch { cont.resume(throwing: error) }
             }
         }

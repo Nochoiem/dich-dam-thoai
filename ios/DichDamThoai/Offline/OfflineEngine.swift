@@ -46,6 +46,16 @@ final class OfflineEngine: @unchecked Sendable {
     /// Câu gần nhất của mỗi ngôn ngữ, làm ngữ cảnh cho whisper — chỉ dùng trên finalQueue.
     private var lastText: [String: String] = [:]
     var onError: ((String) -> Void)?
+    /// Đang dừng: TranslateGemma ngừng ngay, câu còn lại dùng Apple (nếu có).
+    private var stoppingFlag = false
+    private let stopLock = NSLock()
+    private var isStopping: Bool {
+        stopLock.lock(); defer { stopLock.unlock() }
+        return stoppingFlag
+    }
+    private func setStopping(_ v: Bool) {
+        stopLock.lock(); stoppingFlag = v; stopLock.unlock()
+    }
 
     private init(langA: String, langB: String,
                  apple: AppleOfflineTranslator?, gemma: GemmaTranslator?, terms: [String: [String]],
@@ -208,12 +218,15 @@ final class OfflineEngine: @unchecked Sendable {
         await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
             finalQueue.async { cont.resume() }
         }
+        // Câu cuối đã nhận dạng xong ⇒ không chờ TranslateGemma (chạy CPU, có thể vài chục giây).
+        setStopping(true)
         await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
             mtQueue.async { cont.resume() }
         }
         await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
             quickQueue.async { cont.resume() }
         }
+        setStopping(false)
     }
 
     // MARK: - Sự kiện Moonshine (chạy trên asrQueue)
@@ -330,16 +343,26 @@ final class OfflineEngine: @unchecked Sendable {
                         let stream: ((String) -> Void)? = apple == nil ? { partial in
                             if !partial.isEmpty { translator.localTranslationPartial(turnId: turnId, text: partial) }
                         } : nil
+                        let stop: () -> Bool = { [weak self] in self?.isStopping ?? true }
                         do {
-                            out = try await gemma.translate(text, from: from, to: to, onPartial: stream)
+                            if stop() { throw CancellationError() }
+                            out = try await gemma.translate(text, from: from, to: to,
+                                                            onPartial: stream, shouldStop: stop)
+                            // Bị dừng giữa chừng ⇒ bản Gemma chưa đủ câu, dùng Apple nếu có.
+                            if stop() {
+                                if let apple { out = try await apple.translate(text, from: from, to: to) }
+                                else if !out.isEmpty { out += " …" }   // chỉ Gemma: giữ phần đã dịch
+                            }
                         } catch {
                             guard let apple else { throw error }
-                            out = try await apple.translate(text, from: from, to: to) // Gemma lỗi ⇒ dùng Apple
+                            out = try await apple.translate(text, from: from, to: to) // Gemma lỗi/dừng ⇒ Apple
                         }
                     } else if let apple {
                         out = try await apple.translate(text, from: from, to: to)
                     }
                     translator.localTranslation(turnId: turnId, text: out.isEmpty ? "⚠︎ (không dịch được)" : out)
+                } catch is CancellationError {
+                    translator.localTranslation(turnId: turnId, text: "⏹ (đã dừng trước khi dịch)")
                 } catch {
                     translator.localTranslation(turnId: turnId, text: "⚠︎ (không dịch được)")
                     onError?("Lỗi dịch offline: \(error.localizedDescription)")
