@@ -77,6 +77,10 @@ final class AppSettings: ObservableObject {
     @Published var customTerms: String = UserDefaults.standard.string(forKey: "customTerms") ?? "" {
         didSet { Self.ud.set(customTerms, forKey: "customTerms") }
     }
+    /// Những cài đặt quyết định bộ mô hình offline; giống nhau ⇒ dùng lại mô hình đã nạp.
+    var offlineSignature: String {
+        "\(langA)|\(langB)|\(offlineTranslator)|\(offlineQuality)|\(customTermList.joined(separator: ","))"
+    }
     /// Danh sách từ khoá đã tách, bỏ trùng, tối đa 50 từ.
     var customTermList: [String] {
         var seen = Set<String>()

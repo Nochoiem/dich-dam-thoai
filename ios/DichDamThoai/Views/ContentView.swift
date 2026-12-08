@@ -40,6 +40,10 @@ struct ContentView: View {
             }
             .onAppear {
                 if !settings.hasKeyForEngine { showSettings = true }
+                model.preloadOffline(settings: settings)
+            }
+            .onChange(of: showSettings) {
+                if !showSettings { model.preloadOffline(settings: settings) }
             }
         }
     }

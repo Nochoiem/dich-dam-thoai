@@ -12,7 +12,13 @@ import LangID
 final class OfflineEngine: @unchecked Sendable {
     static let supportedPair: Set<String> = ["vi", "ja"]
 
-    private let translator: Translator
+    /// Lõi Rust của cuộc hội thoại hiện tại — gắn lại khi sang cuộc mới (không phải nạp lại mô hình).
+    private var boundTranslator: Translator?
+    private let bindLock = NSLock()
+    private var translator: Translator {
+        bindLock.lock(); defer { bindLock.unlock() }
+        return boundTranslator!   // luôn được gắn (bind) trước khi có âm thanh
+    }
     private let langA: String
     private let langB: String
     /// Có Apple ⇒ dịch nhanh; có Gemma ⇒ dịch sát nghĩa; có cả hai ⇒ chế độ kết hợp.
@@ -41,11 +47,10 @@ final class OfflineEngine: @unchecked Sendable {
     private var lastText: [String: String] = [:]
     var onError: ((String) -> Void)?
 
-    private init(translator: Translator, langA: String, langB: String,
+    private init(langA: String, langB: String,
                  apple: AppleOfflineTranslator?, gemma: GemmaTranslator?, terms: [String: [String]],
                  lid: LanguageIdentifier, accurate: [String: WhisperTranscriber],
                  transcribers: [String: Transcriber]) {
-        self.translator = translator
         self.langA = langA
         self.langB = langB
         self.apple = apple
@@ -62,63 +67,108 @@ final class OfflineEngine: @unchecked Sendable {
             : "Chế độ offline chỉ hỗ trợ cặp Tiếng Việt ⇄ Tiếng Nhật. Hãy chọn Người A/B là Việt và Nhật."
     }
 
+    /// Gắn bộ máy vào cuộc hội thoại (lõi Rust) mới; xoá ngữ cảnh câu trước của cuộc cũ.
+    func bind(_ translator: Translator) {
+        bindLock.lock()
+        let changed = boundTranslator !== translator
+        boundTranslator = translator
+        bindLock.unlock()
+        if changed { finalQueue.async { [weak self] in self?.lastText = [:] } }
+    }
+
     /// Chữ có kana/kanji ⇒ từ khoá tiếng Nhật.
     static func isJapanese(_ s: String) -> Bool {
         s.unicodeScalars.contains { (0x3040...0x30FF).contains($0.value) || (0x3400...0x9FFF).contains($0.value)
             || (0xFF66...0xFF9D).contains($0.value) }
     }
 
-    /// Nạp mô hình (đã tải sẵn) và tạo bộ máy.
+    // Gói kết quả nạp để chuyển giữa các luồng nạp song song.
+    private struct WhisperSet: @unchecked Sendable { let lid: LanguageIdentifier; let acc: [String: WhisperTranscriber] }
+    private struct MoonSet: @unchecked Sendable { let trs: [String: Transcriber] }
+    private struct GemmaBox: @unchecked Sendable { let gemma: GemmaTranslator? }
+
+    /// Nạp mô hình (đã tải sẵn) và tạo bộ máy. Gắn cuộc hội thoại sau bằng `bind(_:)`.
     /// - translatorMode: "apple" | "gemma" | "hybrid"; quality: "accurate" | "balanced" | "fast".
-    static func make(translator: Translator, langA: String, langB: String,
+    static func make(langA: String, langB: String,
                      translatorMode: String, quality: String, customTerms: [String]) async throws -> OfflineEngine {
+        // 1) Kiểm tra nhanh mọi điều kiện trước, để báo lỗi ngay thay vì nạp xong mới báo.
         if let r = unsupportedReason(langA: langA, langB: langB) { throw OfflineError(r) }
         guard OfflineCatalog.whisperPresent else {
             throw OfflineError("Chưa tải mô hình nhận biết ngôn ngữ. Vào Cài đặt → Offline để tải.")
         }
-        var trs: [String: Transcriber] = [:]
-        var acc: [String: WhisperTranscriber] = [:]
-        let termsByLang: [String: [String]] = [
-            "ja": customTerms.filter { isJapanese($0) },
-            "vi": customTerms.filter { !isJapanese($0) },
-        ]
-        let beam = quality == "accurate" ? 5 : (quality == "fast" ? 1 : 2)
-        for l in [langA, langB] {
+        let langs = [langA, langB]
+        var archs: [String: ModelArch] = [:]
+        for l in langs {
             guard let arch = OfflineCatalog.moonshineArch(for: l), OfflineCatalog.isSttPresent(l) else {
                 throw OfflineError("Chưa tải mô hình chữ chạy \(Lang.name(l)). Vào Cài đặt → Offline để tải.")
             }
             guard OfflineCatalog.accuratePresent(l) else {
                 throw OfflineError("Chưa tải mô hình nhận dạng chính xác \(Lang.name(l)). Vào Cài đặt → Offline để tải.")
             }
-            // Tiếng Nhật nhiều token/giây hơn chữ Latin: nâng giới hạn để chữ chạy không bị cắt cụt.
-            let opts: [TranscriberOption]? = l == "ja" ? [TranscriberOption(name: "max_tokens_per_second", value: "13.0")] : nil
-            let tr = try await Transcriber.load(language: l, modelArch: arch, options: opts)
-            if let t = termsByLang[l], !t.isEmpty { try? tr.setKeyterms(t) }
-            trs[l] = tr
-            acc[l] = try WhisperTranscriber(modelPath: OfflineCatalog.accuratePath(l).path, language: l,
-                                            beamSize: beam, shortAudioContext: quality == "fast")
+            archs[l] = arch
         }
-        let lid = try LanguageIdentifier(modelPath: OfflineCatalog.whisperPath.path)
-        var apple: AppleOfflineTranslator?
-        var gemma: GemmaTranslator?
-        if translatorMode == "gemma" || translatorMode == "hybrid" {
-            guard OfflineCatalog.gemmaPresent else {
-                throw OfflineError("Chưa tải TranslateGemma. Vào Cài đặt → Offline để tải, hoặc chọn Apple Translation.")
-            }
-            gemma = try GemmaTranslator(modelPath: OfflineCatalog.gemmaPath.path)
+        let needGemma = translatorMode == "gemma" || translatorMode == "hybrid"
+        let needApple = translatorMode == "apple" || translatorMode == "hybrid"
+        if needGemma, !OfflineCatalog.gemmaPresent {
+            throw OfflineError("Chưa tải TranslateGemma. Vào Cài đặt → Offline để tải, hoặc chọn Apple Translation.")
         }
-        if translatorMode == "apple" || translatorMode == "hybrid" {
+        if needApple {
             for (s, t) in [(langA, langB), (langB, langA)] {
                 let ok = await AppleOfflineTranslator.isInstalled(from: s, to: t)
                 if !ok {
                     throw OfflineError("Chưa tải gói dịch của Apple cho \(Lang.name(s)) → \(Lang.name(t)). Vào Cài đặt → Offline để tải.")
                 }
             }
-            apple = AppleOfflineTranslator()
         }
-        let engine = OfflineEngine(translator: translator, langA: langA, langB: langB,
-                                   apple: apple, gemma: gemma, terms: termsByLang,
-                                   lid: lid, accurate: acc, transcribers: trs)
+
+        let termsByLang: [String: [String]] = [
+            "ja": customTerms.filter { isJapanese($0) },
+            "vi": customTerms.filter { !isJapanese($0) },
+        ]
+        let beam = quality == "accurate" ? 5 : (quality == "fast" ? 1 : 2)
+        let fast = quality == "fast"
+
+        // 2) Nạp song song 3 nhóm độc lập. Trong mỗi nhóm nạp tuần tự (cùng một thư viện).
+        let whisperTask = Task.detached(priority: .userInitiated) { () throws -> WhisperSet in
+            let lid = try LanguageIdentifier(modelPath: OfflineCatalog.whisperPath.path)
+            var acc: [String: WhisperTranscriber] = [:]
+            for l in langs {
+                acc[l] = try WhisperTranscriber(modelPath: OfflineCatalog.accuratePath(l).path, language: l,
+                                                beamSize: beam, shortAudioContext: fast)
+            }
+            return WhisperSet(lid: lid, acc: acc)
+        }
+        let moonTask = Task.detached(priority: .userInitiated) { () async throws -> MoonSet in
+            var trs: [String: Transcriber] = [:]
+            for l in langs {
+                // Tiếng Nhật nhiều token/giây hơn chữ Latin: nâng giới hạn để chữ chạy không bị cắt cụt.
+                let opts: [TranscriberOption]? = l == "ja"
+                    ? [TranscriberOption(name: "max_tokens_per_second", value: "13.0")] : nil
+                let tr = try await Transcriber.load(language: l, modelArch: archs[l]!, options: opts)
+                if let t = termsByLang[l], !t.isEmpty { try? tr.setKeyterms(t) }
+                trs[l] = tr
+            }
+            return MoonSet(trs: trs)
+        }
+        let gemmaTask = Task.detached(priority: .userInitiated) { () throws -> GemmaBox in
+            GemmaBox(gemma: needGemma ? try GemmaTranslator(modelPath: OfflineCatalog.gemmaPath.path) : nil)
+        }
+        let w: WhisperSet, m: MoonSet, g: GemmaBox
+        do {
+            w = try await whisperTask.value
+            m = try await moonTask.value
+            g = try await gemmaTask.value
+        } catch {
+            // Chờ các nhóm còn lại xong rồi mới báo lỗi, để bộ nhớ được giải phóng hết.
+            _ = try? await whisperTask.value
+            _ = try? await moonTask.value
+            _ = try? await gemmaTask.value
+            throw error
+        }
+
+        let engine = OfflineEngine(langA: langA, langB: langB,
+                                   apple: needApple ? AppleOfflineTranslator() : nil, gemma: g.gemma,
+                                   terms: termsByLang, lid: w.lid, accurate: w.acc, transcribers: m.trs)
         try engine.asrQueue.sync { try engine.setupStreams() }
         return engine
     }
