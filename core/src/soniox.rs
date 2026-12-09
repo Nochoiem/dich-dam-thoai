@@ -1,4 +1,4 @@
-//! Soniox real-time (stt-rt-v5) với dịch 2 chiều `two_way`.
+//! Soniox real-time (stt-rt-v6) với dịch 2 chiều `two_way`.
 //! Soniox tự nhận dạng câu thuộc ngôn ngữ nào và dịch sang ngôn ngữ còn lại,
 //! nên không cần bấm đổi chiều.
 
@@ -16,7 +16,7 @@ use crate::conversation::SonioxToken;
 use crate::{Cmd, Ctx, DichError, SessionStatus, TranslatorConfig};
 
 const URL: &str = "wss://stt-rt.soniox.com/transcribe-websocket";
-const MODEL: &str = "stt-rt-v5";
+const MODEL: &str = "stt-rt-v6";
 const MAX_RECONNECT: u32 = 3;
 
 #[derive(Deserialize)]

@@ -11,37 +11,12 @@ jobs:
     runs-on: macos-15-intel   # máy Intel: hàng chờ macOS arm64 hay bị quá tải
     steps:
       - uses: actions/checkout@v4
-      - uses: maxim-lobanov/setup-xcode@v1
-        with:
-          xcode-version: latest-stable
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-apple-ios,aarch64-apple-ios-sim
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: core
-      - name: Download llama.cpp + whisper.cpp XCFrameworks (offline mode)
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          xcodebuild -version
-          mkdir -p /tmp/fw ios/Frameworks
-          # Lấy bản phát hành gần nhất có kèm gói xcframework.
-          fetch() {
-            for tag in $(gh release list -R "$1" -L 20 --json tagName -q '.[].tagName'); do
-              if gh release download "$tag" -R "$1" -p '*xcframework*' -D /tmp/fw 2>/dev/null; then
-                echo "$1 -> $tag"; return 0
-              fi
-            done
-            echo "Không tìm thấy xcframework cho $1"; return 1
-          }
-          fetch ggml-org/llama.cpp
-          fetch ggml-org/whisper.cpp
-          cd /tmp/fw && for z in *.zip; do unzip -q -o "$z"; done
-          rm -rf "$GITHUB_WORKSPACE/ios/Frameworks/"*.xcframework
-          find /tmp/fw -maxdepth 4 -type d -name 'llama.xcframework' -exec cp -R {} "$GITHUB_WORKSPACE/ios/Frameworks/" \;
-          find /tmp/fw -maxdepth 4 -type d -name 'whisper.xcframework' -exec cp -R {} "$GITHUB_WORKSPACE/ios/Frameworks/" \;
-          ls -la "$GITHUB_WORKSPACE/ios/Frameworks"
       - name: Build Rust core + XCFramework
         run: ./scripts/build-rust-ios.sh
       - uses: actions/setup-python@v5
@@ -61,8 +36,7 @@ jobs:
           xcodebuild -project DichDamThoai.xcodeproj -scheme DichDamThoai \
             -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
             -derivedDataPath build \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
-            -skipPackagePluginValidation build
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
           mkdir -p Payload
           cp -R build/Build/Products/Release-iphoneos/DichDamThoai.app Payload/
           zip -qry DichDamThoai-unsigned.ipa Payload

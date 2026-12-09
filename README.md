@@ -72,7 +72,7 @@ và 2 test end-to-end với server Soniox/Qwen giả lập (kiểm tra header ke
 ## Ghi chú kỹ thuật
 
 - Soniox: `wss://stt-rt.soniox.com/transcribe-websocket`, key gửi qua header `Authorization: Bearer` (trường `api_key` trong
-  config sắp bị Soniox bỏ), model `stt-rt-v5`, `enable_endpoint_detection` để chốt câu nhanh, tự kết nối lại tối đa 3 lần.
+  config sắp bị Soniox bỏ), model `stt-rt-v6`, `enable_endpoint_detection` để chốt câu nhanh, tự kết nối lại tối đa 3 lần.
 - Bản dịch Soniox đến theo từng khúc sau câu gốc, có thể đến trễ khi người kia đã nói → được gắn vào lượt gần nhất có
   ngôn ngữ = `source_language`.
 - Qwen: không gửi `language` để ASR tự nhận diện; nếu ASR trả ngôn ngữ ngoài cặp (vd nhầm `zh` cho câu tiếng Nhật)

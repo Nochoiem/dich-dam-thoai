@@ -293,7 +293,7 @@ private fun SettingsScreen(s: AppSettings, onBack: () -> Unit) {
             }
             Text(
                 if (s.engineRaw == "qwen") "Qwen: qwen3-asr-flash-realtime nhận dạng + tự nhận diện ngôn ngữ, sau đó model chat dịch từng câu."
-                else "Soniox stt-rt-v5, chế độ dịch 2 chiều có sẵn: nhanh, rẻ (~0,12 USD/giờ).",
+                else "Soniox stt-rt-v6, chế độ dịch 2 chiều có sẵn: nhanh, rẻ (~0,12 USD/giờ).",
                 fontSize = 13.sp, color = Color.Gray,
             )
 

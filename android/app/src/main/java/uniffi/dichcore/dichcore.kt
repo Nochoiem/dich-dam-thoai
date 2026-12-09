@@ -2642,7 +2642,7 @@ public object FfiConverterTypeDichError : FfiConverterRustBuffer<DichException> 
 enum class EngineKind {
     
     /**
-     * Soniox stt-rt-v5, dịch 2 chiều có sẵn (two_way).
+     * Soniox stt-rt-v6, dịch 2 chiều có sẵn (two_way).
      */
     SONIOX,
     /**

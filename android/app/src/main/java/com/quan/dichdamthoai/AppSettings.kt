@@ -90,7 +90,6 @@ class AppSettings(context: Context) {
         get() = when (engine) {
             EngineKind.SONIOX -> sonioxKey.isNotEmpty()
             EngineKind.QWEN -> qwenKey.isNotEmpty()
-            EngineKind.LOCAL -> false // bản offline hiện chỉ có trên iPhone
         }
 
     fun makeConfig() = TranslatorConfig(

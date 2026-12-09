@@ -622,39 +622,9 @@ public protocol TranslatorProtocol: AnyObject, Sendable {
     func isRunning()  -> Bool
     
     /**
-     * Chốt câu với ngôn ngữ đã nhận biết. Trả về id lượt (0 nếu câu rỗng).
-     */
-    func localCommit(lang: String, text: String)  -> UInt64
-    
-    /**
-     * Chữ đang nhận dạng dở. Trả về id lượt.
-     */
-    func localPartial(lang: String, text: String)  -> UInt64
-    
-    /**
-     * Thay ngôn ngữ + chữ gốc của một lượt (sửa khi nhận biết nhầm), chờ dịch lại.
-     */
-    func localReplace(turnId: UInt64, lang: String, text: String) 
-    
-    /**
-     * Gắn bản dịch cho lượt `turn_id`.
-     */
-    func localTranslation(turnId: UInt64, text: String) 
-    
-    /**
-     * Bản dịch tạm cho lượt `turn_id` (bị bỏ qua nếu đã có bản dịch chính thức).
-     */
-    func localTranslationPartial(turnId: UInt64, text: String) 
-    
-    /**
      * PCM 16-bit little-endian, 16 kHz, mono. Không chặn luồng gọi.
      */
     func pushAudio(pcm: Data) 
-    
-    /**
-     * Vài lượt gần nhất (gốc, dịch) để làm ngữ cảnh khi dịch.
-     */
-    func recentPairs(limit: UInt32)  -> [TurnView]
     
     func sessionId()  -> String
     
@@ -667,11 +637,6 @@ public protocol TranslatorProtocol: AnyObject, Sendable {
      * Dừng nghe: engine chốt câu cuối, lưu lịch sử rồi báo `Idle`.
      */
     func stop() 
-    
-    /**
-     * Ngôn ngữ đích của một ngôn ngữ nguồn trong cặp ("" nếu ngoài cặp).
-     */
-    func targetOf(lang: String)  -> String
     
     func turns()  -> [TurnView]
     
@@ -753,74 +718,6 @@ open func isRunning() -> Bool  {
 }
     
     /**
-     * Chốt câu với ngôn ngữ đã nhận biết. Trả về id lượt (0 nếu câu rỗng).
-     */
-open func localCommit(lang: String, text: String) -> UInt64  {
-    return try!  FfiConverterUInt64.lift(try! rustCall() {
-        uniffiCallStatus in
-    uniffi_dichcore_fn_method_translator_local_commit(
-            self.uniffiCloneHandle(),
-        FfiConverterString.lower(lang),
-        FfiConverterString.lower(text),uniffiCallStatus
-    )
-})
-}
-    
-    /**
-     * Chữ đang nhận dạng dở. Trả về id lượt.
-     */
-open func localPartial(lang: String, text: String) -> UInt64  {
-    return try!  FfiConverterUInt64.lift(try! rustCall() {
-        uniffiCallStatus in
-    uniffi_dichcore_fn_method_translator_local_partial(
-            self.uniffiCloneHandle(),
-        FfiConverterString.lower(lang),
-        FfiConverterString.lower(text),uniffiCallStatus
-    )
-})
-}
-    
-    /**
-     * Thay ngôn ngữ + chữ gốc của một lượt (sửa khi nhận biết nhầm), chờ dịch lại.
-     */
-open func localReplace(turnId: UInt64, lang: String, text: String)  {try! rustCall() {
-        uniffiCallStatus in
-    uniffi_dichcore_fn_method_translator_local_replace(
-            self.uniffiCloneHandle(),
-        FfiConverterUInt64.lower(turnId),
-        FfiConverterString.lower(lang),
-        FfiConverterString.lower(text),uniffiCallStatus
-    )
-}
-}
-    
-    /**
-     * Gắn bản dịch cho lượt `turn_id`.
-     */
-open func localTranslation(turnId: UInt64, text: String)  {try! rustCall() {
-        uniffiCallStatus in
-    uniffi_dichcore_fn_method_translator_local_translation(
-            self.uniffiCloneHandle(),
-        FfiConverterUInt64.lower(turnId),
-        FfiConverterString.lower(text),uniffiCallStatus
-    )
-}
-}
-    
-    /**
-     * Bản dịch tạm cho lượt `turn_id` (bị bỏ qua nếu đã có bản dịch chính thức).
-     */
-open func localTranslationPartial(turnId: UInt64, text: String)  {try! rustCall() {
-        uniffiCallStatus in
-    uniffi_dichcore_fn_method_translator_local_translation_partial(
-            self.uniffiCloneHandle(),
-        FfiConverterUInt64.lower(turnId),
-        FfiConverterString.lower(text),uniffiCallStatus
-    )
-}
-}
-    
-    /**
      * PCM 16-bit little-endian, 16 kHz, mono. Không chặn luồng gọi.
      */
 open func pushAudio(pcm: Data)  {try! rustCall() {
@@ -830,19 +727,6 @@ open func pushAudio(pcm: Data)  {try! rustCall() {
         FfiConverterData.lower(pcm),uniffiCallStatus
     )
 }
-}
-    
-    /**
-     * Vài lượt gần nhất (gốc, dịch) để làm ngữ cảnh khi dịch.
-     */
-open func recentPairs(limit: UInt32) -> [TurnView]  {
-    return try!  FfiConverterSequenceTypeTurnView.lift(try! rustCall() {
-        uniffiCallStatus in
-    uniffi_dichcore_fn_method_translator_recent_pairs(
-            self.uniffiCloneHandle(),
-        FfiConverterUInt32.lower(limit),uniffiCallStatus
-    )
-})
 }
     
 open func sessionId() -> String  {
@@ -874,19 +758,6 @@ open func stop()  {try! rustCall() {
             self.uniffiCloneHandle(),uniffiCallStatus
     )
 }
-}
-    
-    /**
-     * Ngôn ngữ đích của một ngôn ngữ nguồn trong cặp ("" nếu ngoài cặp).
-     */
-open func targetOf(lang: String) -> String  {
-    return try!  FfiConverterString.lift(try! rustCall() {
-        uniffiCallStatus in
-    uniffi_dichcore_fn_method_translator_target_of(
-            self.uniffiCloneHandle(),
-        FfiConverterString.lower(lang),uniffiCallStatus
-    )
-})
 }
     
 open func turns() -> [TurnView]  {
@@ -1578,7 +1449,7 @@ public func FfiConverterTypeTranslatorConfig_lift(_ buf: RustBuffer) throws -> T
 
 
 /**
- * Dữ liệu một lượt gửi sang giao diện (Swift / Kotlin / web).
+ * Dữ liệu một lượt gửi sang giao diện Swift.
  */
 public struct TurnView: Equatable, Hashable {
     public var id: UInt64
@@ -1823,18 +1694,13 @@ public func FfiConverterTypeDichError_lift(_ buf: RustBuffer) throws -> DichErro
 public enum EngineKind: Equatable, Hashable {
     
     /**
-     * Soniox stt-rt-v5, dịch 2 chiều có sẵn (two_way).
+     * Soniox stt-rt-v6, dịch 2 chiều có sẵn (two_way).
      */
     case soniox
     /**
      * Qwen: qwen3-asr-flash-realtime (nhận dạng + nhận diện ngôn ngữ) + Qwen Plus dịch.
      */
     case qwen
-    /**
-     * Offline: nhận dạng + dịch chạy trên máy (phía Swift/Kotlin) và đẩy kết quả
-     * vào bằng các hàm `local_*`; lõi Rust lo lượt nói, furigana, lịch sử.
-     */
-    case local
 
 
 
@@ -1860,8 +1726,6 @@ public struct FfiConverterTypeEngineKind: FfiConverterRustBuffer {
         
         case 2: return .qwen
         
-        case 3: return .local
-        
         default: throw UniffiInternalError.unexpectedEnumCase
         }
     }
@@ -1876,10 +1740,6 @@ public struct FfiConverterTypeEngineKind: FfiConverterRustBuffer {
         
         case .qwen:
             writeInt(&buf, Int32(2))
-        
-        
-        case .local:
-            writeInt(&buf, Int32(3))
         
         }
     }
@@ -2368,25 +2228,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_dichcore_checksum_method_translator_is_running() != 30984) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_dichcore_checksum_method_translator_local_commit() != 35484) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_dichcore_checksum_method_translator_local_partial() != 61648) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_dichcore_checksum_method_translator_local_replace() != 24301) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_dichcore_checksum_method_translator_local_translation() != 2681) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_dichcore_checksum_method_translator_local_translation_partial() != 22845) {
-        return InitializationResult.apiChecksumMismatch
-    }
     if (uniffi_dichcore_checksum_method_translator_push_audio() != 60904) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_dichcore_checksum_method_translator_recent_pairs() != 46519) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_dichcore_checksum_method_translator_session_id() != 5765) {
@@ -2396,9 +2238,6 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_dichcore_checksum_method_translator_stop() != 33585) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_dichcore_checksum_method_translator_target_of() != 6398) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_dichcore_checksum_method_translator_turns() != 47783) {

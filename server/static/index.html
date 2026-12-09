@@ -154,7 +154,7 @@ function syncSeg() {
   $("boxQwen").style.display = S.engine === "qwen" ? "" : "none";
   $("engineNote").textContent = S.engine === "qwen"
     ? "Qwen: qwen3-asr-flash-realtime nhận dạng + tự nhận diện ngôn ngữ, sau đó model chat dịch từng câu."
-    : "Soniox stt-rt-v5, chế độ dịch 2 chiều có sẵn: nhanh, rẻ (~0,12 USD/giờ).";
+    : "Soniox stt-rt-v6, chế độ dịch 2 chiều có sẵn: nhanh, rẻ (~0,12 USD/giờ).";
 }
 $("sLangA").onchange = (e) => { S.langA = e.target.value; save(); };
 $("sLangB").onchange = (e) => { S.langB = e.target.value; save(); };
