@@ -1,0 +1,8 @@
+node_modules/
+band/build/
+band/dist/
+band/.temp*
+ios/*.xcodeproj
+ios/build*/
+ios/Payload/
+*.ipa

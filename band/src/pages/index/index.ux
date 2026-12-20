@@ -1,0 +1,189 @@
+<template>
+  <div class="page">
+    <div class="wait" if="{{ !on }}">
+      <image class="waitIcon" src="/common/i/up.png"></image>
+      <text class="waitTitle">Dan Duong</text>
+      <text class="waitText">{{ status }}</text>
+    </div>
+    <div class="nav" if="{{ on }}" onclick="toggle">
+      <div class="top">
+        <image class="arrow" src="{{ v.icon }}"></image>
+        <div class="topText">
+          <text class="dist">{{ v.dist }}</text>
+          <text class="eta">{{ v.eta }}</text>
+        </div>
+      </div>
+      <div class="roadRow" if="{{ !v.alert }}">
+        <text class="road">{{ v.road }}</text>
+      </div>
+      <div class="alertRow {{ v.over ? 'alertRed' : '' }}" if="{{ v.alert }}">
+        <image class="alertIcon" src="{{ v.alertIcon }}"></image>
+        <text class="alertText">{{ v.alert }}</text>
+        <text class="alertDist">{{ v.alertDist }}</text>
+      </div>
+      <div class="map" if="{{ showMap }}">
+        <block for="{{ segs }}">
+          <div class="seg" style="left: {{ $item.x }}px; top: {{ $item.y }}px; width: {{ $item.w }}px; height: {{ $item.h }}px; background-color: {{ $item.c }}; border-radius: {{ $item.r }}px; transform: rotate({{ $item.a }}deg);"></div>
+        </block>
+        <image class="me" src="/common/i/me.png"></image>
+      </div>
+      <div class="big" if="{{ !showMap }}">
+        <text class="bigRoad">{{ v.road }}</text>
+      </div>
+      <div class="bottom">
+        <text class="speed {{ v.over ? 'speedOver' : '' }}">{{ v.speed }}</text>
+        <text class="unit">km/h</text>
+        <div class="limit" if="{{ v.limit }}">
+          <text class="limitText">{{ v.limit }}</text>
+        </div>
+        <text class="left">{{ v.left }}</text>
+      </div>
+      <div class="lost" if="{{ lost }}">
+        <text class="lostText">Mat ket noi voi iPhone</text>
+      </div>
+    </div>
+  </div>
+</template>
+
+<script>
+import interconnect from '@system.interconnect'
+import vibrator from '@system.vibrator'
+import brightness from '@system.brightness'
+import { parse, nav, mapChanges, blank } from '../../common/view'
+
+var LOST_AFTER = 12000
+var conn = null
+var timer = null
+var lastData = 0
+
+function buzz(mode) {
+  try { vibrator.vibrate({ mode: mode }) } catch (e) {}
+}
+
+function keepOn(on) {
+  try { brightness.setKeepScreenOn({ keepScreenOn: on }) } catch (e) {}
+}
+
+function send(message) {
+  if (!conn) return
+  try { conn.send({ data: message, success: function () {}, fail: function () {} }) } catch (e) {}
+}
+
+export default {
+  private: {
+    on: false,
+    lost: false,
+    showMap: true,
+    status: 'Mo app tren iPhone',
+    v: nav({}),
+    segs: blank()
+  },
+  onReady() {
+    this.open()
+  },
+  onShow() {
+    if (this.on) keepOn(true)
+    this.tick()
+  },
+  onHide() {
+    keepOn(false)
+  },
+  onDestroy() {
+    keepOn(false)
+    if (timer !== null) clearTimeout(timer)
+    timer = null
+    conn = null
+  },
+  open() {
+    var page = this
+    try {
+      conn = interconnect.instance()
+      if (!conn) { page.status = 'Chua san sang'; return }
+      conn.onmessage = function (res) { page.receive(res) }
+      conn.onopen = function () { page.hello() }
+      page.hello()
+    } catch (e) {
+      conn = null
+      page.status = 'Vong khong ho tro'
+    }
+  },
+  // iPhone chỉ gửi hình khi biết app trên vòng đang mở.
+  hello() {
+    send({ t: 'hi', v: 1 })
+  },
+  // Một nhịp duy nhất cho cả xin dữ liệu lúc chờ lẫn phát hiện mất kết nối.
+  tick() {
+    var page = this
+    if (timer !== null) clearTimeout(timer)
+    timer = setTimeout(function () {
+      timer = null
+      if (page.on && Date.now() - lastData > LOST_AFTER) page.lost = true
+      if (!page.on || page.lost) {
+        if (conn) page.hello()
+        else page.open()
+      }
+      page.tick()
+    }, 4000)
+  },
+  receive(res) {
+    var m = parse(res)
+    if (!m) return
+    lastData = Date.now()
+    if (this.lost) this.lost = false
+    if (m.t === 'n') {
+      this.v = nav(m)
+      if (!this.on) { this.on = true; keepOn(true) }
+      if (m.b === 1) buzz('short')
+      if (m.b === 2) buzz('long')
+    } else if (m.t === 'm') {
+      var changes = mapChanges(this.segs, m.p)
+      for (var i = 0; i < changes.length; i++) this.segs.splice(changes[i][0], 1, changes[i][1])
+    } else if (m.t === 'x') {
+      this.on = false
+      this.status = m.r ? String(m.r) : 'Da dung dan duong'
+      this.segs = blank()
+      keepOn(false)
+    } else if (m.t === 'w') {
+      this.status = 'Da noi iPhone'
+    }
+  },
+  toggle() {
+    this.showMap = !this.showMap
+  }
+}
+</script>
+
+<style>
+.page { width: 336px; height: 480px; flex-direction: column; background-color: #000000; }
+.wait { width: 336px; height: 480px; flex-direction: column; align-items: center; justify-content: center; }
+.waitIcon { width: 104px; height: 104px; }
+.waitTitle { width: 300px; height: 52px; font-size: 38px; font-weight: bold; color: #ffffff; text-align: center; margin-top: 16px; }
+.waitText { width: 300px; height: 80px; font-size: 26px; color: #9aa3ad; text-align: center; lines: 2; }
+.nav { width: 336px; height: 480px; flex-direction: column; }
+.top { width: 336px; height: 116px; flex-direction: row; align-items: center; padding-left: 14px; }
+.arrow { width: 104px; height: 104px; }
+.topText { width: 208px; height: 108px; flex-direction: column; margin-left: 8px; }
+.dist { width: 208px; height: 68px; font-size: 54px; font-weight: bold; color: #ffffff; lines: 1; }
+.eta { width: 208px; height: 36px; font-size: 26px; color: #9aa3ad; lines: 1; }
+.roadRow { width: 336px; height: 50px; flex-direction: row; align-items: center; justify-content: center; background-color: #14324f; }
+.road { width: 312px; height: 40px; font-size: 28px; font-weight: bold; color: #ffffff; text-align: center; lines: 1; text-overflow: ellipsis; }
+.alertRow { width: 336px; height: 50px; flex-direction: row; align-items: center; background-color: #ffc400; padding-left: 10px; }
+.alertRed { background-color: #ff6a5c; }
+.alertIcon { width: 40px; height: 40px; }
+.alertText { width: 180px; height: 40px; font-size: 27px; font-weight: bold; color: #000000; margin-left: 8px; lines: 1; text-overflow: ellipsis; }
+.alertDist { width: 88px; height: 40px; font-size: 27px; font-weight: bold; color: #000000; text-align: right; lines: 1; }
+.map { width: 336px; height: 236px; position: relative; }
+.seg { position: absolute; }
+.me { position: absolute; left: 150px; top: 158px; width: 36px; height: 36px; }
+.big { width: 336px; height: 236px; flex-direction: column; align-items: center; justify-content: center; }
+.bigRoad { width: 308px; height: 190px; font-size: 44px; font-weight: bold; color: #ffffff; text-align: center; lines: 3; text-overflow: ellipsis; }
+.bottom { width: 336px; height: 78px; flex-direction: row; align-items: center; padding-left: 22px; background-color: #000000; }
+.speed { width: 84px; height: 62px; font-size: 48px; font-weight: bold; color: #ffffff; text-align: right; lines: 1; }
+.speedOver { color: #ff6a5c; }
+.unit { width: 56px; height: 30px; font-size: 20px; color: #9aa3ad; margin-left: 6px; lines: 1; }
+.limit { width: 58px; height: 58px; border-radius: 29px; border-width: 6px; border-color: #e5231b; border-style: solid; background-color: #ffffff; align-items: center; justify-content: center; }
+.limitText { font-size: 26px; font-weight: bold; color: #000000; text-align: center; lines: 1; }
+.left { flex: 1; height: 36px; font-size: 25px; color: #ffffff; text-align: right; margin-right: 22px; lines: 1; }
+.lost { position: absolute; left: 0px; top: 166px; width: 336px; height: 60px; background-color: #b3261e; align-items: center; justify-content: center; }
+.lostText { font-size: 26px; font-weight: bold; color: #ffffff; text-align: center; }
+</style>

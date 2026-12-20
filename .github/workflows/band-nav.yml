@@ -1,0 +1,44 @@
+# App dẫn đường cho Mi Band 8 Pro: test, chạy thử trên máy ảo iPhone, đóng gói IPA chưa ký.
+name: Band Nav
+on:
+  push: { branches: [band-nav] }
+  workflow_dispatch:
+jobs:
+  ipa:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tạo project
+        run: brew install xcodegen && cd ios && xcodegen generate && xcodebuild -version
+      - name: Build IPA chưa ký
+        run: |
+          cd ios && set -o pipefail
+          xcodebuild -project BandNav.xcodeproj -scheme BandNav -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build 2>&1 | tee build.log | grep -E "error:|warning: .*(BandNav|App/)|BUILD" | sort -u | head -80
+          mkdir -p Payload && cp -R build/Build/Products/Release-iphoneos/BandNav.app Payload/ && zip -qry BandNav-unsigned.ipa Payload && ls -la *.ipa
+      - name: Test trên máy ảo
+        run: |
+          cd ios && set -o pipefail
+          xcrun simctl list devices available | grep iPhone | head -20
+          ID=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=[x for v in json.load(sys.stdin)['devices'].values() for x in v if x['name'].startswith('iPhone')]; p=[x for x in d if x['name']=='iPhone 17'] or d; print(p[-1]['udid'])")
+          echo "ID=$ID" >> $GITHUB_ENV
+          xcrun simctl boot $ID || true; xcrun simctl bootstatus $ID -b
+          xcodebuild -project BandNav.xcodeproj -scheme BandNav -destination "id=$ID" -derivedDataPath buildsim CODE_SIGNING_ALLOWED=NO test 2>&1 | tee test.log | grep -E "error:|LIVE|BANDFRAMES|Test Case.*(passed|failed|skipped)|Executed|\*\*" 
+      - name: Chạy thử chuyến mô phỏng
+        if: always()
+        run: |
+          cd ios && mkdir -p shots
+          APP=buildsim/Build/Products/Debug-iphonesimulator/BandNav.app
+          xcrun simctl install $ID $APP
+          xcrun simctl privacy $ID grant location com.nochoiem.bandnav || true
+          xcrun simctl location $ID set 10.77257,106.69801 || true
+          xcrun simctl launch $ID com.nochoiem.bandnav; sleep 12; xcrun simctl io $ID screenshot shots/1-home.png
+          xcrun simctl terminate $ID com.nochoiem.bandnav || true
+          xcrun simctl launch --console-pty $ID com.nochoiem.bandnav -demo > shots/console.log 2>&1 &
+          for i in 2 3 4 5 6; do sleep 22; xcrun simctl io $ID screenshot shots/$i-nav.png; done
+          xcrun simctl spawn $ID launchctl list | grep bandnav || echo "APP KHÔNG CÒN CHẠY"
+          for f in shots/*.png; do sips -Z 900 $f >/dev/null; done; head -20 shots/console.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: band-nav, path: "ios/*.ipa\nios/shots\nios/*.log" }
