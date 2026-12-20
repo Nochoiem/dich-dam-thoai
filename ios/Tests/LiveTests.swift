@@ -28,7 +28,7 @@ final class LiveTests: XCTestCase {
             let ahead = BandMap.metersAhead(speed: speed, toTurn: out.toNext)
             var nav = BandNavMessage(icon: out.next?.icon ?? "up", distance: Format.distance(out.toNext), road: out.next?.road ?? "", eta: "Den 10:42",
                                      remaining: Format.distance(out.remaining), speed: 36, limit: out.limit)
-            if let h = out.hazard { nav.alert = (h.bandIcon, h.title, Format.distance(out.toHazard)) }
+            if let h = out.hazard, h.showsOnBand(toTurn: out.toNext) { nav.alert = (h.bandIcon, h.bandTitle, Format.distance(out.toHazard)) }
             let map = BandMap.segments(at: line.coord(at: d), heading: line.bearing(at: d), metersAhead: ahead, route: line.slice(d - ahead * 0.35, d + ahead * 1.6), roads: chunk.roads)
             frames.append(["n": try JSONSerialization.jsonObject(with: nav.encoded()), "m": map])
         }

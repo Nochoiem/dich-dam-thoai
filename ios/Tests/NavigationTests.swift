@@ -180,6 +180,19 @@ final class NavigationTests: XCTestCase {
         XCTAssertNil(TrafficSign.describe("city_limit"))
     }
 
+    func testBandTitlesFitAndTurnsComeFirst() {
+        let titles: [(Hazard.Kind, String)] = [(.camera, "Camera tốc độ 120"), (.rail, "Đường sắt cắt ngang"), (.light, "Đèn giao thông"), (.ban, "Cấm đi ngược chiều"),
+                                              (.speed, "Giới hạn 50 km/h"), (.bump, "Gờ giảm tốc"), (.toll, "Trạm thu phí"), (.yield, "Nhường đường")]
+        for (kind, title) in titles {
+            let h = Hazard(id: 1, kind: kind, coord: at(0, 0), title: title)
+            XCTAssertLessThanOrEqual(h.bandTitle.count, 12, h.bandTitle)
+        }
+        let light = Hazard(id: 1, kind: .light, coord: at(0, 0), title: "Đèn giao thông"), camera = Hazard(id: 2, kind: .camera, coord: at(0, 0), title: "Camera tốc độ")
+        XCTAssertFalse(light.showsOnBand(toTurn: 80))
+        XCTAssertTrue(light.showsOnBand(toTurn: 900))
+        XCTAssertTrue(camera.showsOnBand(toTurn: 80))
+    }
+
     func testMapLinks() {
         XCTAssertEqual(MapLink.coordinates(in: "https://www.google.com/maps/place/X/@10.1,106.2,17z/data=!3d10.7769!4d106.7009"), Coord(10.7769, 106.7009))
         XCTAssertEqual(MapLink.coordinates(in: "https://maps.google.com/?q=34.7336,135.4067"), Coord(34.7336, 135.4067))

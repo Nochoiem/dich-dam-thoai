@@ -21,6 +21,24 @@ struct Hazard: Codable, Equatable, Identifiable {
         }
     }
 
+    /// Dòng cảnh báo trên vòng chỉ chứa khoảng 12 chữ.
+    var bandTitle: String {
+        switch kind {
+        case .camera: title.replacingOccurrences(of: "Camera tốc độ", with: "Camera")
+        case .rail: "Đường sắt"
+        case .light: "Đèn"
+        case .danger: "Nguy hiểm"
+        case .ban: title == "Cấm đi ngược chiều" ? "Cấm ngược" : title
+        case .stop: "Dừng lại"
+        case .speed: title.replacingOccurrences(of: "Giới hạn ", with: "Tối đa ").replacingOccurrences(of: " km/h", with: "")
+        case .info: "Biển cấm"
+        case .yield, .bump, .toll: title
+        }
+    }
+
+    /// Sắp tới chỗ rẽ thì vòng ưu tiên tên đường hơn đèn và biển thường.
+    func showsOnBand(toTurn: Double?) -> Bool { isSpoken || (toTurn ?? .infinity) > 200 }
+
     var symbol: String {
         switch kind {
         case .camera: "camera.fill"

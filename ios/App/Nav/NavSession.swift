@@ -284,8 +284,8 @@ final class NavSession: ObservableObject {
         nav.limit = out.limit
         nav.over = out.over
         nav.buzz = out.buzz
-        if out.over { nav.alert = ("warn", "Quá tốc độ", "") } else if let hazard = out.hazard {
-            nav.alert = (hazard.bandIcon, hazard.title, Format.distance(out.toHazard))
+        if out.over { nav.alert = ("warn", "Quá tốc độ", "") } else if let hazard = out.hazard, hazard.showsOnBand(toTurn: out.next == nil ? nil : out.toNext) {
+            nav.alert = (hazard.bandIcon, hazard.bandTitle, Format.distance(out.toHazard))
         }
         switch settings.bandMode {
         case .app:
