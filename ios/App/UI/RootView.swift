@@ -262,11 +262,11 @@ struct NavigationOverlay: View {
     private var instruction: some View {
         let out = session.output
         return HStack(spacing: 16) {
-            Image(systemName: session.phase == .arrived ? "flag.checkered" : out.next?.symbol ?? "arrow.up").font(.system(size: 44, weight: .bold)).frame(width: 60)
+            Image(systemName: session.phase == .arrived ? "flag.checkered" : session.gpsLost ? "location.slash.fill" : session.offRoute ? "arrow.uturn.left" : out.next?.symbol ?? "arrow.up").font(.system(size: 44, weight: .bold)).frame(width: 60)
             VStack(alignment: .leading, spacing: 2) {
-                Text(session.phase == .arrived ? "Đã đến nơi" : session.rerouting ? "Đang tính lại…" : Format.distance(out.toNext)).font(.system(size: 34, weight: .bold)).monospacedDigit()
+                Text(session.phase == .arrived ? "Đã đến nơi" : session.gpsLost ? "Mất GPS" : session.rerouting ? "Đang tính lại…" : session.offRoute ? "Lệch tuyến" : Format.distance(out.toNext)).font(.system(size: 34, weight: .bold)).monospacedDigit()
                 Text(session.phase == .arrived ? session.plan?.destination ?? "" : line(out)).font(.title3.weight(.medium)).lineLimit(2)
-                if session.phase == .navigating, let then = out.following, let next = out.next, then.along - next.along < 200 {
+                if session.phase == .navigating, !session.offRoute, !session.gpsLost, let then = out.following, let next = out.next, then.along - next.along < 200 {
                     Label("rồi \(then.action)", systemImage: then.symbol).font(.subheadline).opacity(0.85)
                 }
             }
@@ -278,6 +278,8 @@ struct NavigationOverlay: View {
     }
 
     private func line(_ out: Guidance.Output) -> String {
+        if session.gpsLost { return "Đang chờ tín hiệu định vị" }
+        if session.offRoute { return "Đi về phía đường màu xanh" }
         guard let next = out.next else { return "" }
         guard let street = next.streets.first, !next.isArrival else { return next.action.firstUppercased }
         return "\(next.action.firstUppercased) vào \(street)"

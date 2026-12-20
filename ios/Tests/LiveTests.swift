@@ -14,7 +14,9 @@ final class LiveTests: XCTestCase {
         XCTAssertEqual(plan.maneuvers.last!.along, line.length, accuracy: 30)
         let speeds = (try? await Valhalla.speeds(for: plan, options: .init())) ?? []
         var chunk = RoadChunk(roads: [], hazards: [])
-        do { chunk = try await Overpass.load(line, chunk: 0) } catch { print("LIVE \(name): Overpass \(error)") }
+        for attempt in 0..<3 where chunk.roads.isEmpty {
+            do { chunk = try await Overpass.load(line, chunk: 0) } catch { print("LIVE \(name): Overpass lần \(attempt + 1): \(error)") }
+        }
         print("LIVE \(name): \(Int(line.length)) m, \(Int(plan.duration)) s, \(plan.maneuvers.count) chỗ rẽ, tốc độ \(speeds.map { "\($0.limit)@\(Int($0.from))-\(Int($0.to))" }), \(chunk.roads.count) đường, biển: \(chunk.hazards.map { "\($0.title)@\(Int($0.along))" })")
         for m in plan.maneuvers { print("LIVE   \(Int(m.along)) \(m.type) \(m.icon) \(m.spoken)") }
         var frames: [[String: Any]] = []

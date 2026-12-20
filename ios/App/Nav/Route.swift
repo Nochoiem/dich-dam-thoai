@@ -39,8 +39,8 @@ struct Maneuver: Codable, Equatable {
         case 14: "xl"
         case 15: "l"
         case 16, 19, 21, 24: "sl"
-        case 25, 38: "mr"
-        case 37: "ml"
+        case 25, 37: "mr"
+        case 38: "ml"
         case 26, 27: "rb"
         default: "up"
         }

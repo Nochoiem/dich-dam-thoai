@@ -88,6 +88,60 @@ final class NavigationTests: XCTestCase {
         XCTAssertEqual(tracker.along, 320, accuracy: 5)
     }
 
+    /// Đường đôi: đi bắc 400 m, quay đầu, về theo làn cách 8 m, GPS lệch 5 m về phía làn về.
+    func testUTurnOnDividedRoadIsNotSkipped() {
+        let line = Line([at(0, 0), at(0, 400), at(-8, 400), at(-8, 0)])
+        var tracker = RouteTracker(line)
+        for y in stride(from: 0.0, through: 390, by: 10) {
+            XCTAssertFalse(tracker.update(Fix(coord: at(-5, y), speed: 10, course: 0)))
+            XCTAssertEqual(tracker.along, y, accuracy: 5)
+        }
+        for y in stride(from: 390.0, through: 200, by: -10) { _ = tracker.update(Fix(coord: at(-8, y), speed: 10, course: 180)) }
+        XCTAssertEqual(tracker.along, 608, accuracy: 6)
+    }
+
+    func testArrivalRightAfterLastTurn() {
+        var p = plan()
+        p.shape = [at(0, 0), at(0, 1000), at(4, 1000)]
+        p.maneuvers = [Maneuver(type: 1, along: 0), Maneuver(type: 10, along: 1000), Maneuver(type: 6, along: 1004)]
+        p.stops = [at(4, 1000)]
+        let steps = drive(p, speed: 8)
+        XCTAssertTrue(steps.last!.1.arrived)
+        XCTAssertFalse(steps.contains { $0.0 < 985 && $0.1.arrived })
+    }
+
+    func testEveryHazardIsAnnounced() {
+        let list = [Hazard(id: 1, kind: .camera, coord: at(0, 700), title: "Camera tốc độ", along: 700), Hazard(id: 2, kind: .rail, coord: at(0, 730), title: "Đường sắt cắt ngang", along: 730)]
+        let speech = drive(plan(), speed: 14, hazards: list).flatMap { $0.1.speech.map(\.text) }
+        XCTAssertEqual(speech.filter { $0.contains("camera") }.count, 1)
+        XCTAssertEqual(speech.filter { $0.contains("đường sắt") }.count, 1)
+    }
+
+    func testMutedPromptsAreSpokenLater() {
+        let p = plan()
+        var guidance = Guidance(plan: p, length: 1500)
+        let fix = Fix(coord: at(0, 960), speed: 10)
+        XCTAssertTrue(guidance.update(along: 960, fix: fix, hazards: [], settings: .init(), muted: true).speech.isEmpty)
+        XCTAssertEqual(guidance.update(along: 965, fix: fix, hazards: [], settings: .init()).speech.first?.text, "rẽ phải vào Đường Lê Lợi")
+    }
+
+    func testOverpassErrorsAreNotEmptyRoads() throws {
+        let line = Line(plan().shape)
+        for bad in ["<html>busy</html>", #"{"elements":[],"remark":"runtime error: Query timed out"}"#] {
+            XCTAssertThrowsError(try Overpass.parse(Data(bad.utf8), line: line, from: 0, to: 1500))
+        }
+        XCTAssertNoThrow(try Overpass.parse(Data(#"{"elements":[]}"#.utf8), line: line, from: 0, to: 1500))
+    }
+
+    func testSignsForTheOtherDirectionAreDropped() {
+        let line = Line(plan().shape)
+        let road = Road(major: true, points: [at(0, 0), at(0, 300), at(0, 600)])
+        let stop = Hazard(id: 1, kind: .stop, coord: at(0, 300), title: "Biển dừng lại", along: 300)
+        XCTAssertTrue(Overpass.faces(stop, "forward", line: line, roads: [road]))
+        XCTAssertFalse(Overpass.faces(stop, "backward", line: line, roads: [road]))
+        XCTAssertTrue(Overpass.faces(stop, nil, line: line, roads: [road]))
+    }
+
     func testBandMapHeadingUp() {
         let route = [at(0, 0), at(0, 100), at(80, 100)]
         let north = BandMap.segments(at: at(0, 0), heading: 0, metersAhead: 176, route: route, roads: [])

@@ -244,15 +244,17 @@ enum Overpass {
                 request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
                 let allowed = CharacterSet.alphanumerics
                 request.httpBody = Data("data=\(query(points).addingPercentEncoding(withAllowedCharacters: allowed) ?? "")".utf8)
-                return parse(try await HTTP.send(request, gate: gate), line: line, from: from, to: to)
+                return try parse(try await HTTP.send(request, gate: gate), line: line, from: from, to: to)
             } catch ServiceError.offline { throw ServiceError.offline } catch { lastError = error }
         }
         throw lastError
     }
 
-    static func parse(_ data: Data, line: Line, from: Double, to: Double) -> RoadChunk {
-        guard let reply = try? JSONDecoder().decode(Reply.self, from: data) else { return RoadChunk(roads: [], hazards: []) }
+    static func parse(_ data: Data, line: Line, from: Double, to: Double) throws -> RoadChunk {
+        // Overpass quá tải vẫn có thể trả mã 200 kèm trang lỗi hoặc ghi chú lỗi: phải thử lại, không coi là "đường trống".
+        guard let reply = try? JSONDecoder().decode(Reply.self, from: data), reply.remark?.contains("error") != true else { throw ServiceError.busy }
         var chunk = RoadChunk(roads: [], hazards: [])
+        var directed: [(Hazard, String?)] = []
         for e in reply.elements {
             if e.type == "way", let geometry = e.geometry, geometry.count > 1 {
                 let kind = e.tags?["highway"] ?? ""
@@ -260,13 +262,29 @@ enum Overpass {
                 chunk.roads.append(Road(major: major, points: geometry.map { Coord($0.lat, $0.lon) }))
             } else if e.type == "node", let lat = e.lat, let lon = e.lon,
                       var hazard = Hazard.from(id: e.id, coord: Coord(lat, lon), tags: e.tags ?? [:]),
-                      let snap = line.snap(hazard.coord, from: from, to: to), snap.distance < 25 {
+                      let snap = line.snap(hazard.coord, from: from, to: to) {
+                // Vạch dừng và biển của đường nhánh nằm cách tuyến vài mét: chỉ nhận điểm nằm ngay trên tuyến.
+                let strict = [.stop, .yield, .ban, .speed, .info, .danger].contains(hazard.kind)
+                guard snap.distance < (strict ? 6 : 20) else { continue }
                 hazard.along = snap.along
-                chunk.hazards.append(hazard)
+                directed.append((hazard, e.tags?["traffic_sign:direction"] ?? e.tags?["traffic_signals:direction"] ?? e.tags?["direction"]))
             }
         }
+        chunk.hazards = directed.filter { faces($0.0, $0.1, line: line, roads: chunk.roads) }.map(\.0)
         chunk.hazards = thin(chunk.hazards.sorted { $0.along < $1.along })
         return chunk
+    }
+
+    /// Biển ghi hướng forward/backward theo chiều vẽ của con đường chứa nó: bỏ biển dành cho chiều ngược lại.
+    static func faces(_ h: Hazard, _ direction: String?, line: Line, roads: [Road]) -> Bool {
+        guard let direction, direction == "forward" || direction == "backward" else { return true }
+        for road in roads {
+            guard let i = road.points.firstIndex(where: { Geo.distance($0, h.coord) < 0.5 }) else { continue }
+            let a = max(0, i - 1), b = min(road.points.count - 1, i + 1)
+            let same = abs(Geo.turn(Geo.bearing(road.points[a], road.points[b]), line.bearing(at: h.along))) < 90
+            return same == (direction == "forward")
+        }
+        return true
     }
 
     /// Một ngã tư thường có nhiều nút đèn, biển: gộp loại giống nhau cách dưới 60 m.
@@ -279,7 +297,7 @@ enum Overpass {
         }
     }
 
-    private struct Reply: Decodable { let elements: [Element] }
+    private struct Reply: Decodable { let elements: [Element]; let remark: String? }
     private struct Element: Decodable {
         let type: String
         let id: Int

@@ -18,7 +18,7 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
 
     func say(_ items: [Speech]) {
         guard enabled, !items.isEmpty else { return }
-        // Câu khẩn (tới chỗ rẽ, quá tốc độ) cắt ngang câu thường đang đọc.
+        // Câu khẩn (tới chỗ rẽ, đến nơi) cắt ngang câu thường đang đọc.
         if items.contains(where: \.urgent), synthesizer.isSpeaking { synthesizer.stopSpeaking(at: .word) }
         let session = AVAudioSession.sharedInstance()
         try? session.setCategory(.playback, mode: .voicePrompt, options: [.duckOthers, .interruptSpokenAudioAndMixWithOthers])
@@ -38,7 +38,10 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
 
     func stop() { synthesizer.stopSpeaking(at: .immediate) }
 
-    nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
+    nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) { release() }
+    nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) { release() }
+
+    private nonisolated func release() {
         Task { @MainActor in
             guard !self.synthesizer.isSpeaking else { return }
             // Trả âm lượng lại cho nhạc đang phát.

@@ -64,12 +64,12 @@ for n, f in dict(warn=warn, cam=cam, rail=rail, stop=stop, bump=bump, toll=toll,
 # mũi tên vị trí trên bản đồ
 s, c = surf(36); c.set_source_rgb(0, 0, 0); c.arc(50, 50, 48, 0, 7); c.fill(); c.set_source_rgb(1, 1, 1)
 c.move_to(50, 12); c.line_to(78, 80); c.line_to(50, 66); c.line_to(22, 80); c.close_path(); c.fill(); s.write_to_png(os.path.join(OUT, "i", "me.png"))
-# icon app: nội dung thu nhỏ vì launcher của vòng cắt viền; không đổi được sau lần cài đầu
+# icon app: launcher đặt icon đúng số điểm ảnh, 96x96 là vừa; nội dung thu nhỏ vì launcher của vòng cắt viền; không đổi được sau lần cài đầu
 def logo(n, path_, bg=True):
     s, c = surf(n)
     if bg: c.set_source_rgb(.04, .36, .95); c.rectangle(0, 0, 100, 100); c.fill()
     c.set_source_rgb(1, 1, 1); c.set_line_width(11); c.move_to(38, 74); c.line_to(38, 52); c.curve_to(38, 42, 43, 38, 52, 38); c.line_to(58, 38); c.stroke(); head(c, 61, 38, 90, 13)
     s.write_to_png(path_)
-logo(144, os.path.join(OUT, "logo.png"))
+logo(96, os.path.join(OUT, "logo.png"))
 ic = os.path.join(os.path.dirname(__file__), "..", "ios", "App", "Assets.xcassets", "AppIcon.appiconset"); os.makedirs(ic, exist_ok=True)
 s, c = surf(1024); p = os.path.join(ic, "icon.png"); logo(1024, p)

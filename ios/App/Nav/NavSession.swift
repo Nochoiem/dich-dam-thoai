@@ -19,6 +19,8 @@ final class NavSession: ObservableObject {
     @Published private(set) var offlineProgress: Double?
     @Published var settings: AppSettings { didSet { if settings != oldValue { settingsChanged() } } }
     @Published private(set) var destination: Place?
+    @Published private(set) var offRoute = false
+    @Published private(set) var gpsLost = false
 
     let location: LocationSource
     let bandApp: BandApp
@@ -36,6 +38,8 @@ final class NavSession: ObservableObject {
     private var lastReroute = Date.distantPast
     private var passedStops = 0
     private var lastNotification = ""
+    private var watchdog: Timer?
+    private var lastFixAt = Date()
     /// Bỏ kết quả mạng của chuyến đã kết thúc.
     private var generation = 0
 
@@ -96,6 +100,7 @@ final class NavSession: ObservableObject {
         phase = .navigating
         message = nil
         location.navigating(true)
+        watch()
         if settings.bandMode == .app { bandApp.begin() }
         if settings.bandMode == .notify { UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in } }
         voice.say([Speech(text: "Bắt đầu dẫn đường, \(Format.spoken(line.length)), khoảng \(Format.duration(plan.duration))")])
@@ -123,6 +128,7 @@ final class NavSession: ObservableObject {
         location.navigating(false)
         bandApp.end(reason)
         voice.stop()
+        unwatch()
         plan = nil
         tracker = nil
         guidance = nil
@@ -137,22 +143,20 @@ final class NavSession: ObservableObject {
 
     private func ingest(_ fix: Fix) {
         self.fix = fix
+        lastFixAt = Date()
+        if gpsLost { gpsLost = false }
         guard phase == .navigating, var tracker, var guidance, let plan else {
             if let course = fix.course { heading = course }
             return
         }
         let lost = tracker.update(fix)
         self.tracker = tracker
-        var out = guidance.update(along: tracker.along, fix: fix, hazards: hazards, settings: settings.guidance)
+        let off = !tracker.started || lost || tracker.offset > 60
+        if off != offRoute { offRoute = off }
+        let out = guidance.update(along: tracker.along, fix: fix, hazards: hazards, settings: settings.guidance, muted: off)
         self.guidance = guidance
         let onRoute = tracker.started && tracker.offset < 35
         heading = onRoute ? line.bearing(at: tracker.along) : (fix.course ?? heading)
-        if !tracker.started || lost {
-            // Chưa vào tuyến hay đang lạc: không đọc chỉ dẫn của đoạn chưa tới.
-            out.speech = out.speech.filter { $0.text.contains("quá tốc độ") }
-            if out.over == false { out.buzz = 0 }
-            out.arrived = false
-        }
         output = out
         voice.say(out.speech)
         if plan.stops.count > 1 {
@@ -169,8 +173,9 @@ final class NavSession: ObservableObject {
         phase = .arrived
         loader?.cancel()
         location.navigating(false)
+        unwatch()
         notifyBand("Đã đến nơi", "")
-        bandApp.end("Da den noi")
+        bandApp.end("Đã đến nơi", buzz: true)
     }
 
     private func reroute(_ fix: Fix) {
@@ -268,8 +273,9 @@ final class NavSession: ObservableObject {
 
     private func sendBand(_ out: Guidance.Output, fix: Fix, along: Double) {
         var nav = BandNavMessage()
-        let lost = (tracker?.offset ?? 0) > 60 || tracker?.started == false
-        nav.icon = out.next?.icon ?? "up"
+        let lost = offRoute
+        // Đang lạc: mũi tên chỉ hướng quay về tuyến, không bao giờ là chỗ rẽ kế tiếp.
+        nav.icon = lost ? Self.arrow(Geo.turn(heading, Geo.bearing(fix.coord, line.coord(at: along)))) : out.next?.icon ?? "up"
         nav.distance = Format.distance(lost ? (tracker?.offset ?? 0) : out.toNext)
         nav.road = lost ? "Đi về phía tuyến" : (out.next.map { $0.road.isEmpty ? $0.action : $0.road } ?? "")
         nav.eta = "Den " + Format.clock(Date().addingTimeInterval(out.eta))
@@ -298,6 +304,47 @@ final class NavSession: ObservableObject {
             notifyBand(title, nav.road)
         case .off: break
         }
+    }
+
+    static func arrow(_ turn: Double) -> String {
+        switch turn {
+        case -45...45: "up"
+        case 45..<135: "r"
+        case -135..<(-45): "l"
+        default: "ur"
+        }
+    }
+
+    // MARK: mất GPS
+
+    /// Trong hầm không có vị trí mới: phải nói rõ, không để số cũ trông như đang chạy.
+    private func watch() {
+        lastFixAt = Date()
+        watchdog?.invalidate()
+        watchdog = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.checkGPS() }
+        }
+    }
+
+    private func unwatch() {
+        watchdog?.invalidate()
+        watchdog = nil
+        gpsLost = false
+        offRoute = false
+    }
+
+    private func checkGPS() {
+        guard phase == .navigating, !gpsLost, Date().timeIntervalSince(lastFixAt) > 6 else { return }
+        gpsLost = true
+        voice.say([Speech(text: "Mất tín hiệu định vị")])
+        guard settings.bandMode == .app else { return }
+        var nav = BandNavMessage()
+        nav.icon = output.next?.icon ?? "up"
+        nav.distance = "--"
+        nav.road = output.next?.road ?? ""
+        nav.alert = ("warn", "Mất GPS", "")
+        nav.buzz = 1
+        bandApp.show(nav, map: [])
     }
 
     private func roads(near along: Double) -> [Road] {

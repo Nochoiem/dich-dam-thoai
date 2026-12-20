@@ -55,6 +55,8 @@ var LOST_AFTER = 12000
 var conn = null
 var timer = null
 var lastData = 0
+var silent = 0
+var ended = false
 
 function buzz(mode) {
   try { vibrator.vibrate({ mode: mode }) } catch (e) {}
@@ -82,6 +84,7 @@ export default {
     this.open()
   },
   onShow() {
+    if (!conn) this.open()
     if (this.on) keepOn(true)
     this.tick()
   },
@@ -101,6 +104,8 @@ export default {
       if (!conn) { page.status = 'Chua san sang'; return }
       conn.onmessage = function (res) { page.receive(res) }
       conn.onopen = function () { page.hello() }
+      conn.onclose = function () {}
+      conn.onerror = function () {}
       page.hello()
     } catch (e) {
       conn = null
@@ -119,8 +124,10 @@ export default {
       timer = null
       if (page.on && Date.now() - lastData > LOST_AFTER) page.lost = true
       if (!page.on || page.lost) {
-        if (conn) page.hello()
-        else page.open()
+        // Kênh có thể chết mà không báo: sau 2 nhịp im lặng thì tạo lại.
+        silent = silent + 1
+        if (!conn || silent % 3 === 0) page.open()
+        else page.hello()
       }
       page.tick()
     }, 4000)
@@ -129,8 +136,10 @@ export default {
     var m = parse(res)
     if (!m) return
     lastData = Date.now()
+    silent = 0
     if (this.lost) this.lost = false
     if (m.t === 'n') {
+      ended = false
       this.v = nav(m)
       if (!this.on) { this.on = true; keepOn(true) }
       if (m.b === 1) buzz('short')
@@ -139,12 +148,15 @@ export default {
       var changes = mapChanges(this.segs, m.p)
       for (var i = 0; i < changes.length; i++) this.segs.splice(changes[i][0], 1, changes[i][1])
     } else if (m.t === 'x') {
+      ended = true
+      if (m.b === 1) buzz('long')
       this.on = false
       this.status = m.r ? String(m.r) : 'Da dung dan duong'
       this.segs = blank()
       keepOn(false)
     } else if (m.t === 'w') {
-      this.status = 'Da noi iPhone'
+      // Giữ dòng "Da den noi" chứ không thay bằng trạng thái nối.
+      if (!ended) this.status = 'Da noi iPhone'
     }
   },
   toggle() {

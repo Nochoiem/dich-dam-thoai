@@ -47,7 +47,10 @@ struct RouteTracker {
     /// Trả về true khi cần tính lại đường.
     mutating func update(_ fix: Fix) -> Bool {
         let tolerance = max(35, min(80, fix.accuracy * 1.5))
-        let near = line.snap(fix.coord, from: along - 60, to: along + max(250, fix.speed * 15))
+        let course = fix.speed > 2.5 ? fix.course : nil
+        let from = along - 60, to = along + max(250, fix.speed * 15)
+        var near = line.snap(fix.coord, from: from, to: to, course: course)
+        if (near?.distance ?? .infinity) > tolerance { near = line.snap(fix.coord, from: from, to: to) }
         var found = near
         if !started || (near?.distance ?? .infinity) > tolerance {
             if let any = line.snap(fix.coord), any.distance < tolerance, any.distance + 15 < (near?.distance ?? .infinity) { found = any }
@@ -106,7 +109,6 @@ struct Guidance {
     let length: Double
     private var said: Set<String> = []
     private var warned: Set<Int> = []
-    private var buzzed: Set<Int> = []
     private var overSince: Date?
     private var lastOverVoice = Date.distantPast
     private var lastLimit: Int?
@@ -118,7 +120,7 @@ struct Guidance {
 
     mutating func setSpeeds(_ speeds: [SpeedSpan]) { plan.speeds = speeds }
 
-    mutating func update(along: Double, fix: Fix, hazards: [Hazard], settings: Settings) -> Output {
+    mutating func update(along: Double, fix: Fix, hazards: [Hazard], settings: Settings, muted: Bool = false) -> Output {
         var out = Output()
         out.remaining = max(0, length - along)
         out.eta = length > 0 ? plan.duration * out.remaining / length : 0
@@ -130,11 +132,14 @@ struct Guidance {
         if let next = ahead.first {
             let distance = max(0, next.along - along)
             out.toNext = distance
-            turn(next, following: out.following, distance: distance, speed: speed, &out)
-            if next.isArrival, distance < 25 { arrival(next, &out) }
+            // Chưa vào tuyến hay đang lạc thì không đọc, và cũng không ghi là đã đọc.
+            if !muted { turn(next, following: out.following, distance: distance, speed: speed, &out) }
         }
+        // Chỗ rẽ cuối có khi chỉ cách điểm đến vài mét, nên xét đến nơi riêng, sau khi đã tới chỗ rẽ đó.
+        if !muted, let stop = ahead.first(where: \.isArrival), stop.along - along < 25,
+           !ahead.contains(where: { !$0.isArrival && $0.along < stop.along && $0.along > along + 8 }) { arrival(stop, &out) }
         speedLimit(along: along, speed: speed, time: fix.time, settings: settings, &out)
-        hazard(along: along, speed: speed, hazards: hazards, settings: settings, &out)
+        hazard(along: along, speed: speed, hazards: hazards, settings: settings, muted: muted, &out)
         return out
     }
 
@@ -184,25 +189,31 @@ struct Guidance {
         out.over = true
         if time.timeIntervalSince(lastOverVoice) > 30 {
             lastOverVoice = time
-            out.speech.append(Speech(text: "Bạn đang quá tốc độ, giới hạn \(limit)", urgent: true))
+            out.speech.append(Speech(text: "Bạn đang quá tốc độ, giới hạn \(limit)"))
             out.buzz = 2
         }
     }
 
-    private mutating func hazard(along: Double, speed: Double, hazards: [Hazard], settings: Settings, _ out: inout Output) {
+    private mutating func hazard(along: Double, speed: Double, hazards: [Hazard], settings: Settings, muted: Bool, _ out: inout Output) {
         let reach = min(600, max(120, speed * 16))
         let near = hazards.filter { $0.along > along - 5 && $0.along - along < reach && $0.applies(to: plan.mode) && (settings.showLights || $0.kind != .light) }
-        guard let first = near.min(by: { ($0.priority, $0.along) < ($1.priority, $1.along) }) else { return }
-        // Đèn giao thông chỉ hiện khi đã gần, để không che tên đường suốt trong phố.
-        let distance = max(0, first.along - along)
-        if first.kind == .light || first.kind == .info || first.kind == .speed { guard distance < 120 else { return } }
-        out.hazard = first
-        out.toHazard = distance
-        guard first.isSpoken else { return }
-        if settings.announceHazards, warned.insert(first.id).inserted {
-            out.speech.append(Speech(text: "Phía trước \(Format.spoken(max(20, distance))), \(first.title.lowercasedFirst)"))
+            .filter { h in
+                // Đèn giao thông và biển thường chỉ hiện khi đã gần, để không che tên đường suốt trong phố.
+                h.isSpoken || h.along - along < 120
+            }
+            .sorted { ($0.along, $0.priority) < ($1.along, $1.priority) }
+        // Hiện thứ gần nhất trong nhóm cần báo; không có thì hiện đèn, biển thường.
+        guard let shown = near.first(where: \.isSpoken) ?? near.first else { return }
+        out.hazard = shown
+        out.toHazard = max(0, shown.along - along)
+        guard !muted else { return }
+        // Mỗi thứ được báo riêng, nên camera phía xa không làm mất cảnh báo đường sắt ngay trước nó.
+        for h in near where h.isSpoken && warned.insert(h.id).inserted {
+            out.buzz = max(out.buzz, 1)
+            if settings.announceHazards {
+                out.speech.append(Speech(text: "Phía trước \(Format.spoken(max(20, h.along - along))), \(h.title.lowercasedFirst)"))
+            }
         }
-        if buzzed.insert(first.id).inserted { out.buzz = max(out.buzz, 1) }
     }
 }
 

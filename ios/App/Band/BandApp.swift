@@ -79,11 +79,21 @@ final class BandApp: ObservableObject {
             }
             let code = Int(reply.message(22)?.message(3)?.varints[1] ?? 0)
             guard code == 0 else { throw BandLink.LinkError.rejected(code) }
-            async let result = link.wait(timeout: 180) { $0.varints[1] == 20 && $0.varints[2] == 2 }
-            try await link.uploadFile(kind: BandCommands.uploadKindApp, file: file) { [weak self] p in self?.install = .sending(p) }
-            let (done, _) = try await result
-            let status = Int(done.message(22)?.message(4)?.varints[1] ?? 0)
-            guard status == 0 else { throw BandLink.LinkError.installFailed(status) }
+            async let result = link.wait(timeout: 240) { $0.varints[1] == 20 && $0.varints[2] == 2 }
+            do {
+                try await link.uploadFile(kind: BandCommands.uploadKindApp, file: file) { [weak self] p in self?.install = .sending(p) }
+            } catch {
+                // Gói dở dang làm kẹt kênh gửi tệp: nối lại để lần thử sau sạch.
+                link.reconnect("Gửi app bị gián đoạn, đang nối lại…")
+                throw error
+            }
+            do {
+                let (done, _) = try await result
+                let status = Int(done.message(22)?.message(4)?.varints[1] ?? 0)
+                guard status == 0 else { throw BandLink.LinkError.installFailed(status) }
+            } catch BandLink.LinkError.timeout {
+                link.note("vòng không báo kết quả cài, xem lại danh sách app")
+            }
             await refresh()
         } catch {
             link.note("cài app: \(error.localizedDescription)")
@@ -140,7 +150,7 @@ final class BandApp: ObservableObject {
         launch()
     }
 
-    func end(_ reason: String) {
+    func end(_ reason: String, buzz: Bool = false) {
         guard active else { return }
         active = false
         timer?.invalidate()
@@ -149,7 +159,7 @@ final class BandApp: ObservableObject {
         pendingMap = nil
         lastNav = nil
         lastMap = nil
-        guard let app, let data = try? JSONSerialization.data(withJSONObject: ["t": "x", "r": BandText.ascii(reason)]) else { return }
+        guard let app, let data = try? JSONSerialization.data(withJSONObject: ["t": "x", "r": BandText.ascii(reason), "b": buzz ? 1 : 0] as [String: Any]) else { return }
         link.send(BandCommands.message(app, data))
     }
 

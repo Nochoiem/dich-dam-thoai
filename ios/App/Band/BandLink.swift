@@ -54,6 +54,7 @@ final class BandLink: NSObject, ObservableObject {
     private static let cmdRead = CBUUID(string: "0051"), cmdWrite = CBUUID(string: "0052")
     private static let activity = CBUUID(string: "0053"), upload = CBUUID(string: "0055")
     private static let v1Order = [cmdWrite, cmdRead, activity, upload]
+    private static let savedPeripheral = "band.peripheral"
     private static let retryDelays: [TimeInterval] = [2, 5, 10, 20, 30]
 
     private enum Transport { case v1, v2 }
@@ -96,6 +97,8 @@ final class BandLink: NSObject, ObservableObject {
 
     func start(keys: [Data], macSuffix: String?) {
         stop()
+        // Khoá mới có thể là của vòng khác.
+        if keys != self.keys, !self.keys.isEmpty { UserDefaults.standard.removeObject(forKey: Self.savedPeripheral) }
         guard !keys.isEmpty else { state = .failed("Chưa có khoá của vòng."); return }
         self.keys = keys
         self.macSuffix = macSuffix
@@ -149,6 +152,12 @@ final class BandLink: NSObject, ObservableObject {
             connect(match)
             return
         }
+        // Vòng đã từng nối: để iOS chờ sẵn, vòng về gần là nối, kể cả khi khoá màn hình (quét thì không chạy nền).
+        if let saved = UserDefaults.standard.string(forKey: Self.savedPeripheral).flatMap(UUID.init(uuidString:)),
+           let known = central.retrievePeripherals(withIdentifiers: [saved]).first, macSuffix == nil || known.name == nil || matches(known) {
+            connect(known, pending: true)
+            return
+        }
         central.scanForPeripherals(withServices: nil)
         after(15, thisRun) { [weak self] in
             guard let self, self.state == .searching else { return }
@@ -162,7 +171,7 @@ final class BandLink: NSObject, ObservableObject {
         return name.uppercased().hasSuffix(macSuffix)
     }
 
-    private func connect(_ p: CBPeripheral) {
+    private func connect(_ p: CBPeripheral, pending: Bool = false) {
         central?.stopScan()
         resetSession()
         peripheral = p
@@ -170,8 +179,11 @@ final class BandLink: NSObject, ObservableObject {
         state = .connecting
         note("nối \(p.name ?? "?")")
         central?.connect(p)
-        let thisRun = run
-        after(20, thisRun) { [weak self] in
+        if !pending { armHandshakeTimer() }
+    }
+
+    private func armHandshakeTimer() {
+        after(20, run) { [weak self] in
             guard let self, self.state == .connecting || self.state == .authenticating else { return }
             self.fail("Vòng không trả lời. Đóng hẳn Mi Fitness rồi thử lại.")
         }
@@ -462,6 +474,7 @@ final class BandLink: NSObject, ObservableObject {
             ackWaiters = [:]
             failures = 0
             state = .ready
+            if let id = peripheral?.identifier { UserDefaults.standard.set(id.uuidString, forKey: Self.savedPeripheral) }
             note("đã xác thực, kênh \(transport == .v1 ? "V1" : "V2")")
             send(MiAuth.clockCommand(is24Hour: MiAuth.phoneUses24Hour))
             send(MiAuth.systemGet(2))
@@ -503,6 +516,7 @@ extension BandLink: CBCentralManagerDelegate, CBPeripheralDelegate {
 
     func centralManager(_ central: CBCentralManager, didConnect p: CBPeripheral) {
         guard p === peripheral else { return }
+        armHandshakeTimer()
         p.discoverServices([Self.service])
     }
 

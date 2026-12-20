@@ -34,11 +34,11 @@ jobs:
           xcrun simctl install $ID $APP
           xcrun simctl privacy $ID grant location com.nochoiem.bandnav || true
           xcrun simctl location $ID set 10.77257,106.69801 || true
-          xcrun simctl launch $ID com.nochoiem.bandnav; sleep 12; xcrun simctl io $ID screenshot shots/1-home.png
-          xcrun simctl terminate $ID com.nochoiem.bandnav || true
           xcrun simctl launch --console-pty $ID com.nochoiem.bandnav -demo > shots/console.log 2>&1 &
           for i in 2 3 4 5 6; do sleep 22; xcrun simctl io $ID screenshot shots/$i-nav.png; done
           xcrun simctl spawn $ID launchctl list | grep bandnav || echo "APP KHÔNG CÒN CHẠY"
+          xcrun simctl terminate $ID com.nochoiem.bandnav || true; xcrun simctl privacy $ID grant location-always com.nochoiem.bandnav || true
+          xcrun simctl launch $ID com.nochoiem.bandnav; sleep 12; xcrun simctl io $ID screenshot shots/1-home.png
           head -20 shots/console.log
           for f in shots/*.png; do sips -s format jpeg -s formatOptions 55 -Z 900 $f --out ${f%.png}.jpg >/dev/null; echo "SHOT $(basename $f .png) $(base64 -i ${f%.png}.jpg | tr -d '\n')"; done
       - uses: actions/upload-artifact@v4

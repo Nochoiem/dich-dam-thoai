@@ -140,11 +140,13 @@ struct Line {
 
     struct Snap { let along: Double; let distance: Double }
 
-    func snap(_ p: Coord, from: Double = 0, to: Double = .infinity) -> Snap? {
+    /// `course`: hướng đang chạy; bỏ qua đoạn ngược chiều, để không nhảy sang làn về của đường đôi trước khi quay đầu.
+    func snap(_ p: Coord, from: Double = 0, to: Double = .infinity, course: Double? = nil) -> Snap? {
         guard points.count > 1 else { return nil }
         var best: Snap?
         var i = segment(at: max(0, from))
         while i < points.count - 1, along[i] <= to {
+            if let course, along[i + 1] - along[i] > 0.5, abs(Geo.turn(course, Geo.bearing(points[i], points[i + 1]))) > 110 { i += 1; continue }
             let (t, d) = Geo.project(p, points[i], points[i + 1])
             if d < (best?.distance ?? .infinity) { best = Snap(along: along[i] + (along[i + 1] - along[i]) * t, distance: d) }
             i += 1
