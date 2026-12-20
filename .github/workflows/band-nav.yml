@@ -1,8 +1,9 @@
 # App dẫn đường cho Mi Band 8 Pro: test, chạy thử trên máy ảo iPhone, đóng gói IPA chưa ký.
 name: Band Nav
 on:
-  push: { branches: [band-nav] }
+  push: { branches: [band-nav], paths-ignore: ["ipa/**", "docs/**", "README.md"] }
   workflow_dispatch:
+permissions: { contents: write }
 jobs:
   ipa:
     runs-on: macos-15
@@ -38,7 +39,15 @@ jobs:
           xcrun simctl launch --console-pty $ID com.nochoiem.bandnav -demo > shots/console.log 2>&1 &
           for i in 2 3 4 5 6; do sleep 22; xcrun simctl io $ID screenshot shots/$i-nav.png; done
           xcrun simctl spawn $ID launchctl list | grep bandnav || echo "APP KHÔNG CÒN CHẠY"
-          for f in shots/*.png; do sips -Z 900 $f >/dev/null; done; head -20 shots/console.log
+          head -20 shots/console.log
+          for f in shots/*.png; do sips -s format jpeg -s formatOptions 55 -Z 900 $f --out ${f%.png}.jpg >/dev/null; echo "SHOT $(basename $f .png) $(base64 -i ${f%.png}.jpg | tr -d '\n')"; done
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: band-nav, path: "ios/*.ipa\nios/shots\nios/*.log" }
+      # Chỉ bản đã qua test mới được đưa vào thư mục ipa/ của nhánh này.
+      - name: Lưu IPA vào nhánh
+        if: success()
+        run: |
+          mkdir -p ipa && cp ios/BandNav-unsigned.ipa ipa/BandNav-unsigned.ipa
+          git config user.name github-actions && git config user.email github-actions@users.noreply.github.com
+          git add -f ipa && git commit -qm "IPA từ ${GITHUB_SHA::8} [skip ci]" && git push origin HEAD:band-nav

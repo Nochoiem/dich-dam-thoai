@@ -80,10 +80,18 @@ enum BandMap {
             }
         }
         let path = pieces(route, kind: 2).prefix(maxRoute)
-        let around = roads.flatMap { pieces($0.points, kind: $0.major ? 1 : 0) }
-            .sorted { $0.distance - ($0.data[4] == 1 ? 60 : 0) < $1.distance - ($1.data[4] == 1 ? 60 : 0) }
-            .prefix(maxSegments - path.count)
+        // Đường lớn được ưu tiên như thể gần hơn 60 điểm ảnh.
+        var around: [(distance: Double, data: [Int])] = []
+        for road in roads {
+            let bonus: Double = road.major ? 60 : 0
+            for piece in pieces(road.points, kind: road.major ? 1 : 0) { around.append((piece.distance - bonus, piece.data)) }
+        }
+        around.sort { $0.distance < $1.distance }
+        let kept = around.prefix(maxSegments - path.count)
         // Đường nhỏ trước, đường lớn sau, tuyến đang đi trên cùng.
-        return (around.sorted { $0.data[4] < $1.data[4] } + path).flatMap(\.data)
+        var out: [Int] = []
+        for kind in 0...1 { for piece in kept where piece.data[4] == kind { out += piece.data } }
+        for piece in path { out += piece.data }
+        return out
     }
 }
